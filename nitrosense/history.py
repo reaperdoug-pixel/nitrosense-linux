@@ -25,6 +25,110 @@ RANGES = {"1h": 3600, "6h": 6 * 3600, "24h": 86400, "7d": 7 * 86400, "30d": 30 *
 # fq: mean CPU MHz, thr/pl: % of the interval the CPU was thermally / power limited
 FIELDS = ("cpu", "gpu", "ssd", "cf", "gf", "load", "bat", "pw", "cpw", "gpw", "sys", "fq", "thr", "pl")
 HOT = {"cpu": 90, "gpu": 85}  # same "attention" limits as alerts.py
+PEAK_FIELDS = ("cpu", "gpu", "ssd", "pw", "cpw", "gpw", "sys")  # series also carry their bucket max
+_FIELD_SET = frozenset(FIELDS)
+
+
+def _line_time(line: str) -> int | None:
+    """The t of a history line without decoding it (lines are written as {"t":<int>,...})."""
+    if not line.startswith('{"t":'):
+        return None
+    end = line.find(",", 5)
+    try:
+        return int(line[5:end] if end > 0 else line[5:].rstrip().rstrip("}"))
+    except ValueError:
+        return None
+
+
+def _file_day_start(path: str) -> float | None:
+    """Local midnight that starts the day a history-YYYYMMDD.jsonl file holds."""
+    try:
+        return time.mktime(time.strptime(os.path.basename(path), "history-%Y%m%d.jsonl"))
+    except (ValueError, OverflowError):
+        return None
+
+
+class _Buckets:
+    """Samples summed into buckets aligned on multiples of step, plus whole-range stats."""
+
+    __slots__ = ("step", "buckets", "stats", "hot", "total", "t_min", "t_max")
+
+    def __init__(self, step: float) -> None:
+        self.step = step
+        self.buckets: dict[int, dict[str, list]] = {}  # bucket -> field -> [sum, count, peak]
+        self.stats: dict[str, list] = {}  # field -> [min, max, sum, count]
+        self.hot = {k: 0 for k in HOT}
+        self.total = 0
+        self.t_min = float("inf")
+        self.t_max = float("-inf")
+
+    def add(self, row: dict) -> None:
+        t = row.get("t", 0)
+        self.total += 1
+        self.t_min = min(self.t_min, t)
+        self.t_max = max(self.t_max, t)
+        b = int(t // self.step)
+        cells = self.buckets.get(b)
+        if cells is None:
+            cells = self.buckets[b] = {}
+        stats = self.stats
+        for k, v in row.items():
+            if v is None or k not in _FIELD_SET:
+                continue
+            c = cells.get(k)
+            if c is None:
+                cells[k] = [v, 1, v]
+            else:
+                c[0] += v
+                c[1] += 1
+                if v > c[2]:
+                    c[2] = v
+            s = stats.get(k)
+            if s is None:
+                stats[k] = [v, v, v, 1]
+            else:
+                if v < s[0]:
+                    s[0] = v
+                if v > s[1]:
+                    s[1] = v
+                s[2] += v
+                s[3] += 1
+        for k, limit in HOT.items():
+            if (row.get(k) or 0) >= limit:
+                self.hot[k] += 1
+
+    def merge(self, other: _Buckets) -> None:
+        """Add another range's buckets (copied: the other one may be a cached day)."""
+        self.total += other.total
+        self.t_min = min(self.t_min, other.t_min)
+        self.t_max = max(self.t_max, other.t_max)
+        for b, cells in other.buckets.items():
+            mine = self.buckets.get(b)
+            if mine is None:
+                self.buckets[b] = {k: list(c) for k, c in cells.items()}
+                continue
+            for k, c in cells.items():
+                m = mine.get(k)
+                if m is None:
+                    mine[k] = list(c)
+                else:
+                    m[0] += c[0]
+                    m[1] += c[1]
+                    if c[2] > m[2]:
+                        m[2] = c[2]
+        for k, s in other.stats.items():
+            m = self.stats.get(k)
+            if m is None:
+                self.stats[k] = list(s)
+            else:
+                if s[0] < m[0]:
+                    m[0] = s[0]
+                if s[1] > m[1]:
+                    m[1] = s[1]
+                m[2] += s[2]
+                m[3] += s[3]
+        for k, v in other.hot.items():
+            self.hot[k] += v
 
 
 class Recorder:
@@ -37,6 +141,8 @@ class Recorder:
         self._last_smart = 0.0
         self._last_battery = 0.0
         self._cache: dict[str, tuple[float, dict]] = {}
+        # (day file, step) -> ((mtime_ns, size), buckets of that whole day)
+        self._day_cache: dict[tuple[str, float], tuple[tuple[int, int], _Buckets]] = {}
 
     # ------------------------------------------------------------- writing
     def _day_file(self, t: float) -> str:
@@ -118,24 +224,52 @@ class Recorder:
         return removed
 
     # ------------------------------------------------------------- reading
-    def _rows(self, since: float, until: float):
+    def _day_paths(self, since: float, until: float) -> list[str]:
         day = since - since % 86400 - 86400  # start a day early: file names use local time
         paths = set()
         while day <= until + 86400:
             paths.add(self._day_file(day))
             day += 86400
-        for path in sorted(paths):
-            try:
-                with open(path) as f:
-                    for line in f:
-                        try:
-                            row = json.loads(line)
-                        except ValueError:
-                            continue  # a half-written last line after a crash
-                        if since <= row.get("t", 0) <= until:
-                            yield row
-            except OSError:
-                continue
+        return sorted(paths)
+
+    @staticmethod
+    def _file_rows(path: str, since: float | None = None, until: float | None = None):
+        """Rows of one day file, optionally only those with since <= t <= until."""
+        try:
+            with open(path) as f:
+                for line in f:
+                    if since is not None:
+                        t = _line_time(line)
+                        if t is not None and not since <= t <= until:
+                            continue  # out of range: skip it without decoding the JSON
+                    try:
+                        row = json.loads(line)
+                    except ValueError:
+                        continue  # a half-written last line after a crash
+                    if since is None or since <= row.get("t", 0) <= until:
+                        yield row
+        except OSError:
+            return
+
+    def _rows(self, since: float, until: float):
+        for path in self._day_paths(since, until):
+            yield from self._file_rows(path, since, until)
+
+    def _closed_day(self, path: str, step: float) -> _Buckets | None:
+        """Buckets of a past day's file, cached: a day that has ended doesn't change any more."""
+        try:
+            st = os.stat(path)
+        except OSError:
+            return None
+        key = (path, step)
+        cached = self._day_cache.get(key)
+        if cached and cached[0] == (st.st_mtime_ns, st.st_size):
+            return cached[1]
+        agg = _Buckets(step)
+        for row in self._file_rows(path):
+            agg.add(row)
+        self._day_cache[key] = ((st.st_mtime_ns, st.st_size), agg)
+        return agg
 
     def _smart_rows(self, since: float, path: str | None = None) -> list[dict]:
         out = []
@@ -160,50 +294,45 @@ class Recorder:
             return cached[1]
         since = now - span
         step = max(self.interval, span / points)
-        n = int(span / step) + 1
-        sums = {k: [0.0] * n for k in FIELDS}
-        counts = {k: [0] * n for k in FIELDS}
-        peaks = {k: [None] * n for k in FIELDS}
-        stats = {k: [None, None, 0.0, 0] for k in FIELDS}  # min, max, sum, count
-        hot_samples = {k: 0 for k in HOT}
-        total = 0
-        for row in self._rows(since, now):
-            total += 1
-            i = min(n - 1, int((row["t"] - since) / step))
-            for k in FIELDS:
-                v = row.get(k)
-                if v is None:
-                    continue
-                sums[k][i] += v
-                counts[k][i] += 1
-                if peaks[k][i] is None or v > peaks[k][i]:
-                    peaks[k][i] = v
-                s = stats[k]
-                s[0] = v if s[0] is None or v < s[0] else s[0]
-                s[1] = v if s[1] is None or v > s[1] else s[1]
-                s[2] += v
-                s[3] += 1
-            for k, limit in HOT.items():
-                if (row.get(k) or 0) >= limit:
-                    hot_samples[k] += 1
+        # Buckets sit on multiples of step, so a past day's buckets can be computed once and kept.
+        agg = _Buckets(step)
+        today = self._day_file(now)
+        used = set()
+        for path in self._day_paths(since, now):
+            start = _file_day_start(path)
+            day = None
+            if path < today and start is not None and start >= since:
+                day = self._closed_day(path, step)
+            if day is not None and day.t_min >= since and day.t_max <= now:
+                agg.merge(day)
+                used.add((path, step))
+            else:  # today, the day the range starts in, or a file with odd timestamps
+                for row in self._file_rows(path, since, now):
+                    agg.add(row)
+        for key in [k for k in self._day_cache if k[1] == step and k not in used]:
+            del self._day_cache[key]  # pruned or out of range now
+        first = int(since // step)
         series = []
-        for i in range(n):
-            point = {"t": int(since + i * step)}
+        for b in range(first, int(now // step) + 1):
+            cells = agg.buckets.get(b)
+            if not cells:
+                continue
+            point = {"t": int(b * step)}
             for k in FIELDS:
-                if counts[k][i]:
-                    point[k] = round(sums[k][i] / counts[k][i], 1)
-                    if k in ("cpu", "gpu", "ssd", "pw", "cpw", "gpw", "sys"):
-                        point[k + "_max"] = peaks[k][i]
-            if len(point) > 1:
-                series.append(point)
+                c = cells.get(k)
+                if c:
+                    point[k] = round(c[0] / c[1], 1)
+                    if k in PEAK_FIELDS:
+                        point[k + "_max"] = c[2]
+            series.append(point)
         summary = {k: {"min": s[0], "max": s[1], "avg": round(s[2] / s[3], 1), "n": s[3]}
-                   for k, s in stats.items() if s[3]}
+                   for k, s in agg.stats.items()}
         smart = self._smart_rows(since)
         result = {
             "range": range_key, "span": span, "step": step, "interval": self.interval,
-            "samples": total, "coverage_s": total * self.interval,
+            "samples": agg.total, "coverage_s": agg.total * self.interval,
             "series": series, "summary": summary,
-            "hot_minutes": {k: round(v * self.interval / 60) for k, v in hot_samples.items()},
+            "hot_minutes": {k: round(v * self.interval / 60) for k, v in agg.hot.items()},
             "smart": self._smart_trend(smart),
             "battery": self._battery_trend(self._smart_rows(since, self._battery_file)),
         }

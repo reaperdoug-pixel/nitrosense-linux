@@ -70,6 +70,103 @@ class RecorderTests(unittest.TestCase):
         self.assertEqual((t["written"], t["wear"], t["unsafe"]), (3000, 1, 2))
         self.assertAlmostEqual(t["days"], 3, delta=0.1)
 
+    def _fill(self, days, every=300, seed=1):
+        import random
+        rng = random.Random(seed)
+        for i in range(int(days * 86400 / every)):
+            t = NOW - days * 86400 + i * every
+            self.rec.record({"cpu": rng.uniform(40, 95), "gpu": rng.choice([None, rng.uniform(40, 90)]),
+                             "load": rng.uniform(0, 100), "pw": None}, t)
+
+    @staticmethod
+    def _brute(rec, key, now, points=240):
+        """The query computed directly from every stored row, for comparison."""
+        span = history.RANGES[key]
+        since = now - span
+        step = max(rec.interval, span / points)
+        rows = [r for path in sorted(os.listdir(rec.dir)) if path.startswith("history-")
+                for r in history.Recorder._file_rows(os.path.join(rec.dir, path))
+                if since <= r["t"] <= now]
+        series = {}
+        for r in rows:
+            p = series.setdefault(int(r["t"] // step), {})
+            for k in history.FIELDS:
+                if r.get(k) is not None:
+                    p.setdefault(k, []).append(r[k])
+        out = []
+        for b in sorted(series):
+            point = {"t": int(b * step)}
+            for k, vs in series[b].items():
+                point[k] = round(sum(vs) / len(vs), 1)
+                if k in history.PEAK_FIELDS:
+                    point[k + "_max"] = max(vs)
+            out.append(point)
+        summary = {}
+        for k in history.FIELDS:
+            vs = [r[k] for r in rows if r.get(k) is not None]
+            if vs:
+                summary[k] = {"min": min(vs), "max": max(vs), "avg": round(sum(vs) / len(vs), 1),
+                              "n": len(vs)}
+        hot = {k: round(sum((r.get(k) or 0) >= lim for r in rows) * rec.interval / 60)
+               for k, lim in history.HOT.items()}
+        return len(rows), out, summary, hot
+
+    def assertMatchesBrute(self, r, brute):
+        total, series, summary, hot = brute
+        self.assertEqual(r["samples"], total)
+        self.assertEqual(r["hot_minutes"], hot)
+        self.assertEqual([p["t"] for p in r["series"]], [p["t"] for p in series])
+        for got, want in zip(r["series"], series):
+            self.assertEqual(got.keys(), want.keys())
+            for k in want:  # sums may add up in another order: allow the last rounding step
+                self.assertAlmostEqual(got[k], want[k], delta=0.1001)
+        self.assertEqual(summary.keys(), r["summary"].keys())
+        for k in summary:
+            for f in ("min", "max", "n"):
+                self.assertEqual(r["summary"][k][f], summary[k][f])
+            self.assertAlmostEqual(r["summary"][k]["avg"], summary[k]["avg"], delta=0.1001)
+
+    def test_every_range_matches_the_rows(self):
+        self._fill(days=9)
+        for key in history.RANGES:
+            with self.subTest(key=key):
+                self.rec._cache.clear()
+                self.assertMatchesBrute(self.rec.query(key, now=NOW), self._brute(self.rec, key, NOW))
+
+    def test_cached_days_give_the_same_answer(self):
+        self._fill(days=9)
+        cold = self.rec.query("7d", now=NOW)
+        self.assertTrue(self.rec._day_cache)  # whole past days were kept
+        self.rec._cache.clear()
+        self.assertEqual(self.rec.query("7d", now=NOW), cold)
+        fresh = history.Recorder(self.dir, interval=30)
+        self.assertEqual(fresh.query("7d", now=NOW), cold)
+
+    def test_cached_day_is_reread_when_its_file_changes(self):
+        self._fill(days=3)
+        self.rec.query("7d", now=NOW)
+        self.rec._cache.clear()
+        self.rec.record({"cpu": 99.5}, NOW - 2 * 86400 + 7)  # a late row in a closed day
+        r = self.rec.query("7d", now=NOW)
+        self.assertEqual(r["summary"]["cpu"]["max"], 99.5)
+        self.assertMatchesBrute(r, self._brute(self.rec, "7d", NOW))
+
+    def test_series_buckets_are_aligned(self):
+        self._fill(days=2)
+        a = self.rec.query("24h", now=NOW)
+        self.rec._cache.clear()
+        b = self.rec.query("24h", now=NOW + 37)
+        step = a["step"]
+        self.assertTrue(all(p["t"] % step == 0 for p in a["series"] + b["series"]))
+        self.assertEqual(a["series"][5]["t"], b["series"][5]["t"])  # no jitter between refreshes
+
+    def test_line_time(self):
+        self.assertEqual(history._line_time('{"t":1800000000,"cpu":50.0}\n'), 1800000000)
+        self.assertEqual(history._line_time('{"t":17}\n'), 17)
+        self.assertEqual(history._line_time('{"t": 1\n'), 1)
+        self.assertIsNone(history._line_time('{"cpu":1,"t":5}\n'))
+        self.assertIsNone(history._line_time('{"t":x,\n'))
+
     def test_smart_errors_are_ignored(self):
         self.assertFalse(self.rec.record_smart({"nvme0": {"error": "x"}}, NOW))
 
