@@ -1,4 +1,4 @@
-"""NitroSense main window: neon dashboard with Home / Scenario / Monitoring tabs."""
+"""NitroSense main window: graphite dashboard with Home / Scenario / Monitoring tabs."""
 
 from __future__ import annotations
 
@@ -10,7 +10,6 @@ import threading
 import time
 from collections import deque
 
-import cairo
 import gi
 
 gi.require_version("Gtk", "4.0")
@@ -23,7 +22,7 @@ from ..client import Client, DaemonError  # noqa: E402
 from ..protocol import default_state  # noqa: E402
 from ..sysmon import CpuLoad, GpuMonitor, gpu_throttle  # noqa: E402
 from .theme import rgba, rounded_rect  # noqa: E402
-from .widgets import (ACCENT, BG, CSS, HOT_FRAC, LIME, MAGENTA, VIOLET,  # noqa: E402
+from .widgets import (ACCENT, BG, CSS, HOT_FRAC, OK,  # noqa: E402
                       FanCurveEditor, Gauge, History, TimeChart)
 
 PREFS = os.path.join(GLib.get_user_config_dir(), "nitrosense", "gui.json")
@@ -130,13 +129,9 @@ def _ram_used_gb() -> float | None:
 
 
 def _draw_logo(_area, cr, w, h) -> None:
-    """Cyan-to-magenta tile with a lightning bolt (the NitroSense mark)."""
-    grad = cairo.LinearGradient(0, 0, w, h)
-    grad.add_color_stop_rgb(0, *rgba(ACCENT)[:3])
-    grad.add_color_stop_rgb(0.55, *rgba(VIOLET)[:3])
-    grad.add_color_stop_rgb(1, *rgba(MAGENTA)[:3])
+    """Accent tile with a lightning bolt (the NitroSense mark)."""
     rounded_rect(cr, 0, 0, w, h, 7)
-    cr.set_source(grad)
+    cr.set_source_rgba(*rgba(ACCENT))
     cr.fill()
     cr.set_source_rgba(*rgba(BG))
     sx, sy = w / 24, h / 24
@@ -338,15 +333,14 @@ class MainWindow(Gtk.ApplicationWindow):
         for name, title_text, enabled in (("cpu", "CPU", self.model.fan_cpu),
                                           ("gpu", "GPU", self.model.fan_gpu)):
             col = _box(Gtk.Orientation.VERTICAL, 2)
-            g = (Gauge(250, ACCENT, title_text, HOT_FRAC, VIOLET) if name == "cpu"
-                 else Gauge(250, MAGENTA, title_text, HOT_FRAC, VIOLET))
+            g = Gauge(250, ACCENT, title_text, HOT_FRAC)
             self.g_temp[name] = g
             col.append(g)
             model = _lbl(_cpu_model() if name == "cpu" else "", "ns-dim", xalign=0.5)
             model.set_ellipsize(3)  # end
             self.model_labels[name] = model
             col.append(model)
-            rpm = _lbl("-- RPM", "ns-mid", "ns-accent" if name == "cpu" else "ns-accent-m", xalign=0.5)
+            rpm = _lbl("-- RPM", "ns-mid", xalign=0.5)
             rpm.set_margin_top(4)
             self.rpm_labels[name] = rpm
             col.append(rpm)
@@ -368,7 +362,7 @@ class MainWindow(Gtk.ApplicationWindow):
         perf.append(self.perf_detail)
         main.append(perf)
 
-        stats = _box(Gtk.Orientation.HORIZONTAL, 0)
+        stats = _box(Gtk.Orientation.HORIZONTAL, 0, "ns-stats")
         stats.set_homogeneous(True)
         stats.set_margin_bottom(8)
         self.tiles = {}
@@ -467,8 +461,6 @@ class MainWindow(Gtk.ApplicationWindow):
 
         # quick switches, mirrors of the switches that live in Cenário / Configurações / Bateria
         quick = _box(Gtk.Orientation.VERTICAL, 10)
-        quick.set_vexpand(True)
-        quick.set_valign(Gtk.Align.END)
         quick.append(_lbl("Atalhos", "ns-side-h"))
         rows = _box(Gtk.Orientation.VERTICAL, 0, "ns-switches")
         self.quick, self.quick_rows = {}, {}
@@ -923,7 +915,7 @@ class MainWindow(Gtk.ApplicationWindow):
             h.set_vexpand(True)
             self.hist[name] = h
             card.append(h)
-            card.append(_lbl("Temperatura (linha ciano) e carga (área magenta), últimos 12 minutos",
+            card.append(_lbl("Temperatura (linha verde-limão) e carga (área cinza), últimos 12 minutos",
                              "ns-dim"))
             page.append(card)
         return page
@@ -1124,7 +1116,7 @@ class MainWindow(Gtk.ApplicationWindow):
 
         body = _box(Gtk.Orientation.HORIZONTAL, 18)
         # health: high is good, so the dial never switches to the "hot" colours
-        ui["gauge"] = Gauge(170, LIME, hot=math.inf, color2=ACCENT)
+        ui["gauge"] = Gauge(170, OK, hot=math.inf)
         ui["gauge"].set_valign(Gtk.Align.CENTER)
         body.append(ui["gauge"])
         grid = Gtk.Grid(column_spacing=8, row_spacing=8)
@@ -1356,8 +1348,8 @@ class MainWindow(Gtk.ApplicationWindow):
         card.append(_lbl("As faixas vermelhas marcam quando a CPU reduziu o desempenho por calor "
                          "(quanto mais forte, maior a parte do intervalo).", "ns-dim"))
         page.append(card)
-        legend = _lbl("Linha ciano: média; linha fina violeta: pico em cada intervalo; "
-                      "área magenta (CPU): carga de processamento. O consumo da CPU é o do "
+        legend = _lbl("Linha verde-limão: média; linha fina clara: pico em cada intervalo; "
+                      "área cinza (CPU): carga de processamento. O consumo da CPU é o do "
                       "processador inteiro (pacote); o da GPU só é medido enquanto ela está acordada.",
                       "ns-dim")
         legend.set_wrap(True)

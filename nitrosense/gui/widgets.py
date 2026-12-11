@@ -1,7 +1,8 @@
-"""Neon dashboard widgets (ring gauge, history chart, fan curve) and the application CSS.
+"""Dashboard widgets (ring gauge, history chart, fan curve) and the application CSS.
 
-Futuristic HUD look: near-black navy background, neon cyan primary, hot magenta secondary,
-glowing strokes and cyan-to-magenta gradients.
+Instrument-panel look: flat graphite surfaces, one "volt" chartreuse accent for what is
+active or selected, and amber/red kept for heat and warnings only, so a colour always means
+something. Numbers use tabular figures so live values do not jitter.
 """
 
 from __future__ import annotations
@@ -14,142 +15,130 @@ import gi
 gi.require_version("Gtk", "4.0")
 from gi.repository import Gtk  # noqa: E402
 
-from .controls import draw_text  # noqa: E402
+from .controls import draw_text as _draw_text  # noqa: E402
 from .theme import rgba, rounded_rect  # noqa: E402
 
-BG = "#05060f"
-CARD = "#0b0f22"
-INNER = "#101630"
-BORDER = "#1d2a52"
-TRACK = "#18213f"
-TEXT = "#eaf6ff"
-DIM = "#8a9cc4"
-ACCENT = "#00e5ff"        # neon cyan
-ACCENT_LIGHT = "#7df9ff"  # pale cyan
-ACCENT_DEEP = "#062a3d"
-MAGENTA = "#ff2bd6"       # hot magenta
-VIOLET = "#8b5cff"        # electric violet
-LIME = "#39ff88"          # neon green (healthy)
+# graphite neutrals
+BG = "#0e0f11"
+CARD = "#15161a"
+INNER = "#1b1c21"
+BORDER = "#25272d"
+TRACK = "#24262c"
+TEXT = "#ececea"
+DIM = "#8b8e96"
+FAINT = "#5d6068"
+# the one accent
+ACCENT = "#c6f135"        # volt
+ACCENT_LIGHT = "#dcf77f"
+ACCENT_DEEP = "#262d10"
+ON_ACCENT = "#11140a"     # text on an accent fill
+# signals
+OK = ACCENT
+WARN = "#f5a524"
+HOT = "#f2545b"
 HOT_FRAC = 0.8125  # 85 °C on the 20-100 °C temperature dial
-WARN = "#ffb020"
-HOT = "#ff3864"
 
-_GLOW_C = "rgba(0, 229, 255, 0.35)"
-_GLOW_M = "rgba(255, 43, 214, 0.35)"
-_GRAD = f"linear-gradient(120deg, {ACCENT}, {VIOLET} 55%, {MAGENTA})"
-_HUD = '"Orbitron", "Rajdhani", "Exo 2", "Inter", sans-serif'
+FONT = "Geist, Inter, Cantarell, Noto Sans, sans-serif"
+_FONT_CSS = '"Geist", "Inter", "Cantarell", "Noto Sans", sans-serif'
+_A = "198, 241, 53"  # ACCENT as r, g, b for rgba()
+
+
+def draw_text(cr, text, x, y, size, color, bold=False, align="left", **kw):
+    return _draw_text(cr, text, x, y, size, color, bold=bold, align=align, family=FONT, **kw)
+
 
 CSS = f"""
 window.nitrosense {{
   color: {TEXT};
   background-color: {BG};
-  background-image: radial-gradient(circle at 0% 0%, rgba(0, 229, 255, 0.10), transparent 45%),
-                    radial-gradient(circle at 100% 100%, rgba(255, 43, 214, 0.10), transparent 45%),
-                    radial-gradient(circle at 50% 50%, rgba(139, 92, 255, 0.05), transparent 70%);
+  font-family: {_FONT_CSS};
+  font-feature-settings: "tnum";
 }}
-.ns-title {{ font-family: {_HUD}; font-weight: 800; font-size: 22px; letter-spacing: 2px;
-            color: #ffffff; text-shadow: 0 0 10px {_GLOW_C}; }}
-.ns-title-sense {{ color: {MAGENTA}; text-shadow: 0 0 12px {_GLOW_M}; }}
-.ns-battery {{ color: {ACCENT_LIGHT}; font-size: 13px; margin-right: 10px; }}
-.ns-section {{ font-family: {_HUD}; font-size: 24px; font-weight: 700; letter-spacing: 1px;
-              color: #ffffff; text-shadow: 0 0 14px rgba(0, 229, 255, 0.30); }}
-.ns-stat {{ font-family: {_HUD}; font-size: 20px; font-weight: 700; color: {ACCENT_LIGHT};
-           text-shadow: 0 0 8px rgba(0, 229, 255, 0.35); }}
-.ns-side {{ background-image: linear-gradient(180deg, rgba(16, 22, 48, 0.92), rgba(9, 12, 28, 0.92));
-           border: 1px solid rgba(0, 229, 255, 0.28); border-radius: 14px; padding: 20px;
-           box-shadow: 0 0 24px rgba(0, 229, 255, 0.10), inset 0 1px 0 rgba(125, 249, 255, 0.10); }}
-.ns-plan-name {{ font-size: 13px; font-weight: 700; }}
-.ns-side-h {{ font-size: 12px; font-weight: 800; color: {ACCENT}; letter-spacing: 2px; }}
-.ns-hint {{ color: {DIM}; font-size: 13px; }}
-.ns-switches {{ background: rgba(16, 22, 48, 0.7); border: 1px solid {BORDER}; border-radius: 12px; }}
+.ns-title {{ font-weight: 700; font-size: 18px; letter-spacing: -0.2px; color: {TEXT}; }}
+.ns-title-sense {{ color: {DIM}; font-weight: 500; }}
+.ns-battery {{ color: {DIM}; font-size: 12px; font-weight: 500; margin-right: 10px; }}
+.ns-section {{ font-size: 22px; font-weight: 650; letter-spacing: -0.4px; color: {TEXT}; }}
+.ns-stats {{ border-top: 1px solid {BORDER}; padding-top: 14px; }}
+.ns-stat {{ font-size: 20px; font-weight: 600; letter-spacing: -0.3px; color: {TEXT}; }}
+.ns-side {{ background-color: {CARD}; border: 1px solid {BORDER}; border-radius: 14px; padding: 20px; }}
+.ns-plan-name {{ font-size: 13px; font-weight: 600; }}
+.ns-side-h {{ font-size: 12px; font-weight: 600; color: {DIM}; letter-spacing: 0.2px; }}
+.ns-hint {{ color: {DIM}; font-size: 12px; }}
+.ns-switches {{ background-color: {INNER}; border: 1px solid {BORDER}; border-radius: 10px; }}
 .ns-switches .ns-row {{ padding: 9px 14px; }}
-.ns-fan-seg {{ background: rgba(5, 6, 15, 0.7); border: 1px solid {BORDER}; border-radius: 12px;
-              padding: 4px; }}
+.ns-fan-seg {{ background-color: {BG}; border: 1px solid {BORDER}; border-radius: 10px; padding: 3px; }}
 .ns-fan-seg button {{ background: transparent; border: none; box-shadow: none; color: {DIM};
-                     border-radius: 8px; padding: 7px 4px; font-size: 13px; font-weight: 700; }}
-.ns-fan-seg button:hover {{ color: {ACCENT_LIGHT}; background: rgba(0, 229, 255, 0.06); }}
-.ns-fan-seg button:checked {{ background-image: {_GRAD}; color: {BG};
-                             box-shadow: 0 0 14px {_GLOW_C}; }}
-.ns-plan {{ background: rgba(16, 22, 48, 0.7); border: 1px solid {BORDER}; border-radius: 12px;
-           padding: 10px 10px; color: {DIM}; box-shadow: none; }}
-.ns-plan:hover {{ border-color: rgba(0, 229, 255, 0.6); color: {TEXT}; }}
-.ns-plan:checked {{ background: rgba(0, 229, 255, 0.10); border-color: {ACCENT}; color: {ACCENT_LIGHT};
-                   box-shadow: 0 0 16px {_GLOW_C}, inset 0 0 12px rgba(0, 229, 255, 0.12); }}
+                     border-radius: 7px; padding: 7px 4px; font-size: 13px; font-weight: 600; }}
+.ns-fan-seg button:hover {{ color: {TEXT}; background-color: {INNER}; }}
+.ns-fan-seg button:checked {{ background-color: {ACCENT}; color: {ON_ACCENT}; }}
+.ns-plan {{ background-color: {INNER}; border: 1px solid {BORDER}; border-radius: 10px;
+           padding: 10px 8px; color: {TEXT}; box-shadow: none; }}
+.ns-plan:hover {{ border-color: {FAINT}; }}
+.ns-plan:checked {{ background-color: rgba({_A}, 0.08); border-color: {ACCENT}; color: {ACCENT}; }}
 .ns-plan:checked .ns-dim {{ color: {DIM}; }}
-.ns-nav {{ background: rgba(11, 15, 34, 0.8); border: 1px solid {BORDER}; border-radius: 12px;
-          padding: 3px; }}
+.ns-nav {{ padding: 0; }}
 .ns-nav button {{ background: transparent; border: none; box-shadow: none; color: {DIM};
-                 padding: 6px 16px; border-radius: 9px; font-size: 14px; font-weight: 600; }}
-.ns-nav button:hover {{ background: rgba(0, 229, 255, 0.07); color: {TEXT}; }}
-.ns-nav button:checked {{ background-image: linear-gradient(120deg, rgba(0, 229, 255, 0.22),
-                                                             rgba(255, 43, 214, 0.22));
-                         color: #ffffff; box-shadow: inset 0 -2px 0 {ACCENT}, 0 0 14px rgba(0, 229, 255, 0.20); }}
+                 padding: 7px 13px; border-radius: 8px; font-size: 13px; font-weight: 500; }}
+.ns-nav button:hover {{ color: {TEXT}; background-color: {CARD}; }}
+.ns-nav button:checked {{ color: {TEXT}; background-color: {INNER};
+                         box-shadow: inset 0 0 0 1px {BORDER}, inset 0 -2px 0 {ACCENT}; }}
 .ns-win button {{ background: transparent; border: none; box-shadow: none; color: {DIM};
                  padding: 6px; min-width: 0; min-height: 0; border-radius: 8px; }}
-.ns-win button:hover {{ background: rgba(255, 43, 214, 0.14); color: #ffffff; }}
-.ns-card {{ background-image: linear-gradient(180deg, rgba(16, 22, 48, 0.92), rgba(9, 12, 28, 0.92));
-           border: 1px solid rgba(0, 229, 255, 0.22); border-radius: 14px; padding: 16px;
-           box-shadow: 0 0 18px rgba(0, 229, 255, 0.07), inset 0 1px 0 rgba(125, 249, 255, 0.08); }}
-.ns-h {{ font-size: 13px; color: {ACCENT}; font-weight: 700; letter-spacing: 1px; }}
-.ns-big {{ font-family: {_HUD}; font-size: 26px; font-weight: 800; color: #ffffff;
-          text-shadow: 0 0 12px {_GLOW_C}; }}
-.ns-mid {{ font-family: {_HUD}; font-size: 18px; font-weight: 700; color: #ffffff; }}
+.ns-win button:hover {{ background-color: {INNER}; color: {TEXT}; }}
+.ns-card {{ background-color: {CARD}; border: 1px solid {BORDER}; border-radius: 14px; padding: 18px; }}
+.ns-h {{ font-size: 12px; color: {DIM}; font-weight: 600; letter-spacing: 0.2px; }}
+.ns-big {{ font-size: 26px; font-weight: 700; letter-spacing: -0.5px; color: {TEXT}; }}
+.ns-mid {{ font-size: 17px; font-weight: 600; letter-spacing: -0.2px; color: {TEXT}; }}
 .ns-dim {{ color: {DIM}; font-size: 12px; }}
-.ns-accent {{ color: {ACCENT}; text-shadow: 0 0 10px {_GLOW_C}; }}
-.ns-accent-m {{ color: {MAGENTA}; text-shadow: 0 0 10px {_GLOW_M}; }}
-.ns-tile {{ background: rgba(16, 22, 48, 0.75); border: 1px solid {BORDER}; border-radius: 10px;
-           padding: 10px 12px; }}
-.ns-row {{ padding: 9px 0; border-bottom: 1px solid rgba(29, 42, 82, 0.8); }}
+.ns-accent {{ color: {ACCENT}; }}
+.ns-accent-m {{ color: {ACCENT}; }}
+.ns-tile {{ background-color: {INNER}; border: 1px solid {BORDER}; border-radius: 10px; padding: 10px 12px; }}
+.ns-row {{ padding: 10px 0; border-bottom: 1px solid {BORDER}; }}
 .ns-row:last-child {{ border-bottom: none; }}
-.ns-mode {{ background: rgba(16, 22, 48, 0.7); border: 1px solid {BORDER}; border-radius: 14px;
-           padding: 16px 18px; color: {DIM}; box-shadow: none; }}
-.ns-mode:hover {{ border-color: rgba(0, 229, 255, 0.6); color: {TEXT}; }}
-.ns-mode:checked {{ background: rgba(0, 229, 255, 0.10); border-color: {ACCENT}; color: {ACCENT_LIGHT};
-                   box-shadow: 0 0 18px {_GLOW_C}, inset 0 0 14px rgba(0, 229, 255, 0.12); }}
-.ns-seg {{ background: rgba(16, 22, 48, 0.7); border: 1px solid {BORDER}; border-radius: 9px;
-          padding: 5px 14px; color: {DIM}; box-shadow: none; font-size: 13px; font-weight: 600; }}
-.ns-seg:hover {{ border-color: rgba(0, 229, 255, 0.6); color: {TEXT}; }}
-.ns-seg:checked {{ background-image: {_GRAD}; border-color: transparent; color: {BG};
-                  box-shadow: 0 0 12px {_GLOW_C}; }}
+.ns-mode {{ background-color: {INNER}; border: 1px solid {BORDER}; border-radius: 12px;
+           padding: 16px 18px; color: {TEXT}; box-shadow: none; }}
+.ns-mode:hover {{ border-color: {FAINT}; }}
+.ns-mode:checked {{ background-color: rgba({_A}, 0.08); border-color: {ACCENT}; }}
+.ns-mode:checked label {{ color: {ACCENT}; }}
+.ns-mode:checked .ns-dim {{ color: {DIM}; }}
+.ns-seg {{ background-color: {INNER}; border: 1px solid {BORDER}; border-radius: 8px;
+          padding: 5px 14px; color: {DIM}; box-shadow: none; font-size: 12px; font-weight: 600; }}
+.ns-seg:hover {{ border-color: {FAINT}; color: {TEXT}; }}
+.ns-seg:checked {{ background-color: {ACCENT}; border-color: {ACCENT}; color: {ON_ACCENT}; }}
 .ns-link {{ background: transparent; border: none; box-shadow: none; color: {ACCENT};
            padding: 4px 0; font-size: 13px; }}
-.ns-link:hover {{ color: {MAGENTA}; }}
-.ns-status {{ color: #ff7a9c; font-size: 12px; }}
-switch {{ background: {TRACK}; border: 1px solid {BORDER}; box-shadow: none; border-radius: 14px;
-         min-width: 46px; min-height: 26px; }}
-switch:checked {{ background-image: linear-gradient(90deg, {ACCENT}, {MAGENTA}); border-color: transparent;
-                 box-shadow: 0 0 12px {_GLOW_M}; }}
-switch slider {{ background: #ffffff; border: none; box-shadow: 0 0 6px rgba(255, 255, 255, 0.5);
-               border-radius: 12px; min-width: 22px; min-height: 22px; margin: 2px; }}
-.ns-fan-seg button:disabled, .ns-mode:disabled, .ns-seg:disabled, switch:disabled {{ opacity: 0.35; }}
-.ns-mode:checked label {{ color: {ACCENT_LIGHT}; }}
-.ns-mode:checked .ns-dim {{ color: {DIM}; }}
-scale trough {{ background: {TRACK}; min-height: 6px; border-radius: 3px; border: none; }}
-scale trough highlight {{ background-image: linear-gradient(90deg, {ACCENT}, {MAGENTA});
-                         border-radius: 3px; border: none; }}
-scale trough slider {{ background: #ffffff; min-width: 18px; min-height: 18px; border-radius: 9px;
-                     border: 2px solid {ACCENT}; box-shadow: 0 0 10px {_GLOW_C}; margin: -7px; }}
-.ns-alert {{ border-radius: 12px; padding: 9px 16px; font-size: 13px; margin: 0 20px 10px 20px; }}
-.ns-alert-warn {{ background: rgba(255, 176, 32, 0.12); color: #ffd27a;
-                 border: 1px solid rgba(255, 176, 32, 0.55); box-shadow: 0 0 14px rgba(255, 176, 32, 0.15); }}
-.ns-alert-crit {{ background: rgba(255, 56, 100, 0.13); color: #ff9db4;
-                 border: 1px solid rgba(255, 56, 100, 0.6); box-shadow: 0 0 14px rgba(255, 56, 100, 0.2); }}
-.ns-chip {{ border-radius: 12px; padding: 4px 14px; font-size: 12px; font-weight: 800; letter-spacing: 1px; }}
-.ns-chip-ok {{ background: rgba(57, 255, 136, 0.12); color: {LIME}; border: 1px solid rgba(57, 255, 136, 0.5);
-              box-shadow: 0 0 12px rgba(57, 255, 136, 0.18); }}
-.ns-chip-warn {{ background: rgba(255, 176, 32, 0.12); color: {WARN}; border: 1px solid rgba(255, 176, 32, 0.5);
-                box-shadow: 0 0 12px rgba(255, 176, 32, 0.18); }}
-.ns-chip-crit {{ background: rgba(255, 56, 100, 0.14); color: {HOT}; border: 1px solid rgba(255, 56, 100, 0.55);
-                box-shadow: 0 0 12px rgba(255, 56, 100, 0.22); }}
-progressbar trough {{ background: {TRACK}; min-height: 8px; border-radius: 4px; border: none; }}
-progressbar progress {{ background-image: linear-gradient(90deg, {ACCENT}, {VIOLET}, {MAGENTA});
-                       min-height: 8px; border-radius: 4px; border: none; box-shadow: 0 0 8px {_GLOW_C}; }}
-progressbar.ns-bar-warn progress {{ background-image: none; background-color: {WARN};
-                                    box-shadow: 0 0 8px rgba(255, 176, 32, 0.4); }}
-progressbar.ns-bar-crit progress {{ background-image: none; background-color: {HOT};
-                                    box-shadow: 0 0 8px rgba(255, 56, 100, 0.45); }}
-popover > contents {{ background: {CARD}; border: 1px solid rgba(0, 229, 255, 0.3); border-radius: 14px;
-                    color: {TEXT}; box-shadow: 0 0 20px rgba(0, 229, 255, 0.15); }}
+.ns-link:hover {{ color: {ACCENT_LIGHT}; }}
+.ns-status {{ color: {HOT}; font-size: 12px; }}
+switch {{ background-color: {TRACK}; border: 1px solid {BORDER}; box-shadow: none; border-radius: 14px;
+         min-width: 44px; min-height: 24px; }}
+switch:checked {{ background-color: {ACCENT}; border-color: {ACCENT}; }}
+switch slider {{ background-color: #c9cbd0; border: none; box-shadow: none;
+               border-radius: 11px; min-width: 20px; min-height: 20px; margin: 2px; }}
+switch:checked slider {{ background-color: {ON_ACCENT}; }}
+.ns-fan-seg button:disabled, .ns-mode:disabled, .ns-seg:disabled, .ns-plan:disabled,
+switch:disabled {{ opacity: 0.35; }}
+scale trough {{ background-color: {TRACK}; min-height: 4px; border-radius: 2px; border: none; }}
+scale trough highlight {{ background-color: {ACCENT}; border-radius: 2px; border: none; }}
+scale trough slider {{ background-color: {TEXT}; min-width: 16px; min-height: 16px; border-radius: 8px;
+                     border: 3px solid {BG}; box-shadow: 0 0 0 1px {ACCENT}; margin: -8px; }}
+.ns-alert {{ border-radius: 10px; padding: 9px 16px; font-size: 13px; margin: 0 20px 10px 20px; }}
+.ns-alert-warn {{ background-color: rgba(245, 165, 36, 0.10); color: #f8c062;
+                 border: 1px solid rgba(245, 165, 36, 0.45); }}
+.ns-alert-crit {{ background-color: rgba(242, 84, 91, 0.10); color: #f7898e;
+                 border: 1px solid rgba(242, 84, 91, 0.5); }}
+.ns-chip {{ border-radius: 999px; padding: 3px 12px; font-size: 12px; font-weight: 600; }}
+.ns-chip-ok {{ background-color: rgba({_A}, 0.10); color: {ACCENT}; border: 1px solid rgba({_A}, 0.35); }}
+.ns-chip-warn {{ background-color: rgba(245, 165, 36, 0.10); color: {WARN};
+                border: 1px solid rgba(245, 165, 36, 0.40); }}
+.ns-chip-crit {{ background-color: rgba(242, 84, 91, 0.12); color: {HOT};
+                border: 1px solid rgba(242, 84, 91, 0.45); }}
+progressbar trough {{ background-color: {TRACK}; min-height: 6px; border-radius: 3px; border: none; }}
+progressbar progress {{ background-color: {ACCENT}; min-height: 6px; border-radius: 3px; border: none; }}
+progressbar.ns-bar-warn progress {{ background-color: {WARN}; }}
+progressbar.ns-bar-crit progress {{ background-color: {HOT}; }}
+popover > contents {{ background-color: {CARD}; border: 1px solid {BORDER}; border-radius: 12px;
+                    color: {TEXT}; }}
+tooltip {{ background-color: {INNER}; border: 1px solid {BORDER}; color: {TEXT}; border-radius: 8px; }}
 """
 
 
@@ -159,52 +148,30 @@ def _mix(a: str, b: str, t: float) -> tuple[float, float, float]:
     return ra + (rb - ra) * t, ga + (gb - ga) * t, ba + (bb - ba) * t
 
 
-def _glow_stroke(cr, color: str, width: float, glow: float = 1.0) -> None:
-    """Stroke the current path as a neon line: two soft halos, then the solid core."""
-    r, g, b, _ = rgba(color)
-    path = cr.copy_path()
-    for mult, alpha in ((4.0, 0.07 * glow), (2.2, 0.16 * glow)):
-        cr.new_path()
-        cr.append_path(path)
-        cr.set_source_rgba(r, g, b, alpha)
-        cr.set_line_width(width * mult)
-        cr.stroke()
-    cr.new_path()
-    cr.append_path(path)
-    cr.set_source_rgba(r, g, b, 1)
+def _line(cr, color: str, width: float, alpha: float = 1.0) -> None:
+    """Stroke the current path as a plain, crisp line."""
+    cr.set_source_rgba(*rgba(color)[:3], alpha)
     cr.set_line_width(width)
+    cr.set_line_join(cairo.LINE_JOIN_ROUND)
     cr.stroke()
 
 
 def _panel(cr, w, h) -> None:
-    """Chart background: dark glass with a faint cyan frame and corner brackets."""
+    """Chart background: a slightly recessed graphite well."""
     rounded_rect(cr, 0.5, 0.5, w - 1, h - 1, 10)
-    grad = cairo.LinearGradient(0, 0, 0, h)
-    grad.add_color_stop_rgba(0, *rgba(INNER)[:3], 0.95)
-    grad.add_color_stop_rgba(1, *rgba(BG)[:3], 0.95)
-    cr.set_source(grad)
+    cr.set_source_rgba(*rgba(BG)[:3], 1)
     cr.fill_preserve()
-    cr.set_source_rgba(*rgba(ACCENT)[:3], 0.22)
+    cr.set_source_rgba(*rgba(BORDER)[:3], 1)
     cr.set_line_width(1)
-    cr.stroke()
-    cr.set_source_rgba(*rgba(ACCENT)[:3], 0.8)
-    cr.set_line_width(1.5)
-    L = 10
-    for x, y, dx, dy in ((3, 3, 1, 1), (w - 3, 3, -1, 1), (3, h - 3, 1, -1), (w - 3, h - 3, -1, -1)):
-        cr.move_to(x, y + dy * L)
-        cr.line_to(x, y)
-        cr.line_to(x + dx * L, y)
     cr.stroke()
 
 
 def _grid(cr, x0, x1, y) -> None:
-    cr.set_source_rgba(*rgba(ACCENT)[:3], 0.08)
+    cr.set_source_rgba(*rgba(TEXT)[:3], 0.06)
     cr.set_line_width(1)
-    cr.set_dash([2, 4])
     cr.move_to(x0, y)
     cr.line_to(x1, y)
     cr.stroke()
-    cr.set_dash([])
 
 
 def _area(cr, color: str, top: float, bottom: float, alpha: float) -> None:
@@ -212,21 +179,21 @@ def _area(cr, color: str, top: float, bottom: float, alpha: float) -> None:
     r, g, b, _ = rgba(color)
     grad = cairo.LinearGradient(0, top, 0, bottom)
     grad.add_color_stop_rgba(0, r, g, b, alpha)
-    grad.add_color_stop_rgba(1, r, g, b, 0.0)
+    grad.add_color_stop_rgba(1, r, g, b, alpha * 0.15)
     cr.set_source(grad)
     cr.fill()
 
 
 class Gauge(Gtk.DrawingArea):
-    """270-degree HUD ring: a value 0..1, a big centre text and a small caption under it.
+    """270-degree instrument ring: a value 0..1, a big centre text and a small caption under it.
 
-    The arc fades from `color` to `color2` along the dial and turns amber/red past `hot`.
+    The arc is `color` (fading to `color2` when given) and turns amber/red past `hot`.
     """
 
     def __init__(self, size: int = 150, color: str = ACCENT, title: str = "",
                  hot: float = 0.9, color2: str | None = None) -> None:
         super().__init__()
-        self.size, self.color, self.color2 = size, color, color2 or VIOLET
+        self.size, self.color, self.color2 = size, color, color2 or color
         self.title, self.hot = title, hot
         self.frac = 0.0
         self.text = "--"
@@ -243,91 +210,79 @@ class Gauge(Gtk.DrawingArea):
 
     def _draw(self, cr, w, h) -> None:
         cx, cy = w / 2, h / 2
-        width = max(7.0, self.size * 0.06)
-        r = min(w, h) / 2 - width * 2.2
+        width = max(6.0, self.size * 0.05)
+        r = min(w, h) / 2 - width * 2.4
         start, sweep = 0.75 * math.pi, 1.5 * math.pi
         hot = self.frac >= self.hot
         c1, c2 = (WARN, HOT) if hot else (self.color, self.color2)
-        cr.set_line_cap(cairo.LINE_CAP_ROUND)
 
-        # faint inner ring and the dim track
-        cr.set_source_rgba(*rgba(ACCENT)[:3], 0.10)
-        cr.set_line_width(1)
-        cr.arc(cx, cy, r - width * 1.4, 0, 2 * math.pi)
-        cr.stroke()
+        # scale marks outside the ring: majors every 10 %, the ones under the value lit
+        ticks = 40
+        outer = r + width * 1.3
+        cr.set_line_cap(cairo.LINE_CAP_BUTT)
+        for i in range(ticks + 1):
+            t = i / ticks
+            a = start + sweep * t
+            major = i % 4 == 0
+            ln = width * (0.95 if major else 0.45)
+            lit = t <= self.frac and self.frac > 0.005
+            if lit:
+                cr.set_source_rgba(*_mix(c1, c2, t), 0.9)
+            else:
+                cr.set_source_rgba(*rgba(FAINT)[:3], 0.7 if major else 0.35)
+            cr.set_line_width(1.6 if major else 1)
+            cr.move_to(cx + math.cos(a) * outer, cy + math.sin(a) * outer)
+            cr.line_to(cx + math.cos(a) * (outer + ln), cy + math.sin(a) * (outer + ln))
+            cr.stroke()
+
+        # track
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
         cr.set_source_rgba(*rgba(TRACK))
         cr.set_line_width(width)
         cr.arc(cx, cy, r, start, start + sweep)
         cr.stroke()
 
-        # HUD ticks around the dial; the ones under the value light up
-        ticks = 48
-        outer = r + width * 1.15
-        cr.set_line_cap(cairo.LINE_CAP_BUTT)
-        for i in range(ticks + 1):
-            t = i / ticks
-            a = start + sweep * t
-            major = i % 6 == 0
-            ln = width * (0.9 if major else 0.5)
-            lit = t <= self.frac and self.frac > 0.005
-            if lit:
-                cr.set_source_rgba(*_mix(c1, c2, t), 0.95)
-            else:
-                cr.set_source_rgba(*rgba(DIM)[:3], 0.35 if major else 0.18)
-            cr.set_line_width(2 if major else 1.2)
-            cr.move_to(cx + math.cos(a) * outer, cy + math.sin(a) * outer)
-            cr.line_to(cx + math.cos(a) * (outer + ln), cy + math.sin(a) * (outer + ln))
-            cr.stroke()
-
         if self.frac > 0.005:
             end = start + sweep * self.frac
-            # glow halo under the arc
-            for mult, alpha in ((3.2, 0.06), (2.0, 0.12)):
-                cr.set_line_cap(cairo.LINE_CAP_ROUND)
-                cr.set_line_width(width * mult)
-                grad_steps = max(2, int(60 * self.frac))
-                for k in range(grad_steps):
-                    a0 = start + sweep * self.frac * k / grad_steps
-                    a1 = start + sweep * self.frac * (k + 1) / grad_steps
-                    cr.set_source_rgba(*_mix(c1, c2, (a0 - start) / sweep), alpha)
-                    cr.arc(cx, cy, r, a0, a1)
-                    cr.stroke()
-            # solid gradient arc, drawn as short segments so the colour follows the dial
-            steps = max(2, int(120 * self.frac))
-            cr.set_line_width(width)
-            cr.set_line_cap(cairo.LINE_CAP_BUTT)
-            for k in range(steps):
-                a0 = start + sweep * self.frac * k / steps
-                a1 = start + sweep * self.frac * (k + 1) / steps + 0.004
-                cr.set_source_rgba(*_mix(c1, c2, (a0 - start) / sweep), 1)
-                cr.arc(cx, cy, r, a0, min(a1, end))
+            if c1 == c2:
+                cr.set_source_rgba(*rgba(c1))
+                cr.arc(cx, cy, r, start, end)
                 cr.stroke()
-            cr.set_line_cap(cairo.LINE_CAP_ROUND)
-            cr.set_source_rgba(*_mix(c1, c2, 0), 1)
-            cr.arc(cx, cy, r, start, start + 0.001)
-            cr.stroke()
-            # bright tip
-            tip = _mix(c1, c2, self.frac)
+            else:  # short segments so the colour follows the dial
+                steps = max(2, int(120 * self.frac))
+                cr.set_line_cap(cairo.LINE_CAP_BUTT)
+                for k in range(steps):
+                    a0 = start + sweep * self.frac * k / steps
+                    a1 = start + sweep * self.frac * (k + 1) / steps + 0.004
+                    cr.set_source_rgba(*_mix(c1, c2, (a0 - start) / sweep), 1)
+                    cr.arc(cx, cy, r, a0, min(a1, end))
+                    cr.stroke()
+                cr.set_line_cap(cairo.LINE_CAP_ROUND)
+                for a, col in ((start, _mix(c1, c2, 0)), (end, _mix(c1, c2, self.frac))):
+                    cr.set_source_rgba(*col, 1)
+                    cr.arc(cx, cy, r, a, a + 0.001)
+                    cr.stroke()
+            # needle dot at the tip, cut out of the arc
             tx, ty = cx + math.cos(end) * r, cy + math.sin(end) * r
-            cr.set_source_rgba(*tip, 0.35)
-            cr.arc(tx, ty, width * 0.95, 0, 2 * math.pi)
+            cr.set_source_rgba(*rgba(BG))
+            cr.arc(tx, ty, width * 0.62, 0, 2 * math.pi)
             cr.fill()
-            cr.set_source_rgba(1, 1, 1, 0.95)
-            cr.arc(tx, ty, width * 0.32, 0, 2 * math.pi)
+            cr.set_source_rgba(*rgba(TEXT))
+            cr.arc(tx, ty, width * 0.3, 0, 2 * math.pi)
             cr.fill()
 
         if self.title:
-            draw_text(cr, self.title, cx, cy - self.size * 0.30, self.size * 0.075,
-                      c1, bold=True, align="center")
-        draw_text(cr, self.text, cx, cy - self.size * 0.14, self.size * 0.19,
-                  HOT if hot else "#ffffff", bold=True, align="center")
+            draw_text(cr, self.title, cx, cy - self.size * 0.29, self.size * 0.062,
+                      DIM, bold=True, align="center")
+        draw_text(cr, self.text, cx, cy - self.size * 0.15, self.size * 0.20,
+                  HOT if hot else TEXT, bold=True, align="center")
         if self.sub:
-            draw_text(cr, self.sub, cx, cy + self.size * 0.09, self.size * 0.072, DIM,
+            draw_text(cr, self.sub, cx, cy + self.size * 0.10, self.size * 0.062, DIM,
                       align="center")
 
 
 class History(Gtk.DrawingArea):
-    """Temperature (cyan line) and load (magenta area) over the last 12 minutes (1 sample/s)."""
+    """Temperature (accent line) and load (grey area) over the last 12 minutes (1 sample/s)."""
 
     SAMPLES = 720
 
@@ -365,7 +320,7 @@ class History(Gtk.DrawingArea):
             cr.move_to(*pts[0])
             for x, y in pts[1:]:
                 cr.line_to(x, y)
-            _glow_stroke(cr, color, 1.7)
+            _line(cr, color, 1.8)
 
     def _draw(self, cr, w, h) -> None:
         _panel(cr, w, h)
@@ -374,7 +329,7 @@ class History(Gtk.DrawingArea):
         cr.clip()
         for frac in (0.25, 0.5, 0.75):
             _grid(cr, 0, w, round(h * frac) + 0.5)
-        self._series(cr, self.load, w, h, MAGENTA, 0.18, False)
+        self._series(cr, self.load, w, h, DIM, 0.09, False)
         self._series(cr, self.temp, w, h, ACCENT, 0.0, True)
         cr.restore()
         if self.note:
@@ -484,20 +439,20 @@ class TimeChart(Gtk.DrawingArea):
                     cr.rectangle(px(p["t"]), y0, bar, y1 - y0)
                     cr.set_source_rgba(r, g, b, 0.18 + 0.30 * min(1.0, v / 100))
                     cr.fill()
-        if self.load:  # CPU load 0-100 % as a magenta area behind the temperature
+        if self.load:  # CPU load 0-100 % as a grey area behind the temperature
             for run in runs("load"):
                 cr.move_to(run[0][0], y1)
                 for x, v in run:
                     cr.line_to(x, y1 - v / 100 * (y1 - y0))
                 cr.line_to(run[-1][0], y1)
                 cr.close_path()
-                _area(cr, MAGENTA, y0, y1, 0.30)
-        r, g, b, _ = rgba(VIOLET)
+                _area(cr, DIM, y0, y1, 0.20)
+        r, g, b, _ = rgba(TEXT)
         for run in runs(self.key + "_max"):
             cr.move_to(run[0][0], py(run[0][1]))
             for x, v in run[1:]:
                 cr.line_to(x, py(v))
-            cr.set_source_rgba(r, g, b, 0.7)
+            cr.set_source_rgba(r, g, b, 0.45)
             cr.set_line_width(1)
             cr.stroke()
         r, g, b, _ = rgba(ACCENT)
@@ -513,11 +468,11 @@ class TimeChart(Gtk.DrawingArea):
             cr.line_to(run[-1][0], y1)
             cr.line_to(run[0][0], y1)
             cr.close_path()
-            _area(cr, ACCENT, y0, y1, 0.22)
+            _area(cr, ACCENT, y0, y1, 0.16)
             cr.move_to(run[0][0], py(run[0][1]))
             for x, v in run[1:]:
                 cr.line_to(x, py(v))
-            _glow_stroke(cr, ACCENT, 1.8)
+            _line(cr, ACCENT, 1.8)
         cr.restore()
 
 
@@ -612,7 +567,7 @@ class FanCurveEditor(Gtk.DrawingArea):
         # danger zone: the service forces 100 % here whatever the curve says
         r, g, b, _ = rgba(HOT)
         cr.rectangle(self._px(self.safety), y0, x1 - self._px(self.safety), y1 - y0)
-        cr.set_source_rgba(r, g, b, 0.13)
+        cr.set_source_rgba(r, g, b, 0.08)
         cr.fill()
         draw_text(cr, "100% automático", x1 - 6, y1 - 17, 10.5, HOT, align="right")
         cr.set_line_width(1)
@@ -636,31 +591,25 @@ class FanCurveEditor(Gtk.DrawingArea):
         cr.line_to(self._px(self.T_MAX), y1)
         cr.line_to(self._px(self.T_MIN), y1)
         cr.close_path()
-        _area(cr, VIOLET, y0, y1, 0.30)
-        # line coloured cyan -> magenta from cool to hot
+        _area(cr, ACCENT, y0, y1, 0.14)
+        # line coloured volt -> amber -> red from cool to hot
         grad = cairo.LinearGradient(x0, 0, x1, 0)
         grad.add_color_stop_rgb(0, *rgba(ACCENT)[:3])
-        grad.add_color_stop_rgb(0.6, *rgba(VIOLET)[:3])
-        grad.add_color_stop_rgb(1, *rgba(MAGENTA)[:3])
-        for width, alpha in ((9, 0.08), (5, 0.18)):
-            curve()
-            cr.push_group()
-            cr.set_source(grad)
-            cr.set_line_width(width)
-            cr.stroke()
-            cr.pop_group_to_source()
-            cr.paint_with_alpha(alpha)
+        grad.add_color_stop_rgb(0.62, *rgba(ACCENT)[:3])
+        grad.add_color_stop_rgb(0.82, *rgba(WARN)[:3])
+        grad.add_color_stop_rgb(1, *rgba(HOT)[:3])
         curve()
         cr.set_source(grad)
-        cr.set_line_width(2.4)
+        cr.set_line_width(2.2)
+        cr.set_line_join(cairo.LINE_JOIN_ROUND)
         cr.stroke()
         cr.restore()
         temp, pct = self.live
         if temp is not None and self.T_MIN <= temp <= self.T_MAX:
             x = self._px(temp)
-            cr.set_source_rgba(*rgba(ACCENT_LIGHT))
+            cr.set_source_rgba(*rgba(TEXT))
             cr.set_line_width(1)
-            cr.set_dash([4, 4])
+            cr.set_dash([3, 4])
             cr.move_to(x, y0)
             cr.line_to(x, y1)
             cr.stroke()
@@ -671,16 +620,15 @@ class FanCurveEditor(Gtk.DrawingArea):
         for i, (t, p) in enumerate(self.points):
             cx, cy = self._px(t), self._py(p)
             locked = i == len(self.points) - 1
-            color = TRACK if locked else _mix(ACCENT, MAGENTA, (t - self.T_MIN) / (self.T_MAX - self.T_MIN))
-            if not locked:
-                cr.arc(cx, cy, 13 if self.dragging == i else 10, 0, 2 * math.pi)
-                cr.set_source_rgba(*color, 0.18)
+            if not locked and self.dragging == i:
+                cr.arc(cx, cy, 13, 0, 2 * math.pi)
+                cr.set_source_rgba(*rgba(ACCENT)[:3], 0.16)
                 cr.fill()
-            cr.arc(cx, cy, 8 if self.dragging == i else 6, 0, 2 * math.pi)
-            cr.set_source_rgba(*(rgba(TRACK) if locked else (*color, 1)))
+            cr.arc(cx, cy, 7 if self.dragging == i else 5.5, 0, 2 * math.pi)
+            cr.set_source_rgba(*rgba(BG))
             cr.fill_preserve()
-            cr.set_source_rgba(1, 1, 1, 0.95)
-            cr.set_line_width(1.5)
+            cr.set_source_rgba(*rgba(FAINT if locked else ACCENT))
+            cr.set_line_width(2)
             cr.stroke()
             if self.dragging == i:
-                draw_text(cr, f"{p}%", cx, cy - 26, 12, "#ffffff", bold=True, align="center")
+                draw_text(cr, f"{p}%", cx, cy - 26, 12, TEXT, bold=True, align="center")
