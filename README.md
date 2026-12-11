@@ -358,7 +358,7 @@ registrar o atalho do GNOME de novo, como o seu usuário:
 ### Ícone na bandeja
 O vigia (`nitrosense-watch`) mostra um ícone na bandeja do sistema (XApp StatusIcon no Cinnamon, MATE e
 XFCE; StatusNotifierItem via Ayatana AppIndicator no KDE Plasma e no Wayland) que se atualiza a cada 5 s:
-- **Cor**: normal (roxo), com um ponto âmbar para **atenção** e vermelho para **crítico**, seguindo o
+- **Cor**: normal (verde-limão), com um ponto âmbar para **atenção** e vermelho para **crítico**, seguindo o
   [alerta](#alertas) mais grave. Se o serviço ficar indisponível, o ponto âmbar aparece.
 - **Balão** (passe o mouse): temperatura, RPM e watts da CPU, temperatura da GPU (ou "GPU suspensa"), SSD,
   bateria com a saúde e o alerta atual.

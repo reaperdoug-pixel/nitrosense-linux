@@ -362,7 +362,7 @@ the GNOME shortcut as your user: `cd /opt/nitrosense && python3 -m nitrosense.sh
 ### Tray icon
 The watcher (`nitrosense-watch`) shows an icon in the system tray (XApp StatusIcon on Cinnamon, MATE and XFCE;
 a StatusNotifierItem through Ayatana AppIndicator on KDE Plasma and Wayland) that refreshes every 5 s:
-- **Colour**: normal (purple), with an amber dot for **attention** and a red one for **critical**,
+- **Colour**: normal (lime green), with an amber dot for **attention** and a red one for **critical**,
   following the most serious [alert](#alerts). If the service becomes unreachable the amber dot shows.
 - **Tooltip** (hover): CPU temperature, RPM and watts, GPU temperature (or "GPU suspensa"), SSD, battery
   with its health and the current alert.
