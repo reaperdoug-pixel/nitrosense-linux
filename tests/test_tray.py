@@ -61,6 +61,14 @@ class SummaryTests(unittest.TestCase):
         for name in tray.ICONS.values():
             self.assertTrue(os.path.exists(os.path.join(base, name + ".svg")), name)
 
+    def test_backend_choice(self):
+        self.assertEqual(tray.pick_backend(True, True), "xapp")          # Cinnamon/MATE/XFCE applet
+        self.assertEqual(tray.pick_backend(False, True), "indicator")    # KDE, Wayland: no XApp applet
+        self.assertEqual(tray.pick_backend(None, True), "indicator")     # XApp not installed
+        self.assertEqual(tray.pick_backend(False, False), "xapp")        # GtkStatusIcon fallback
+        with self.assertRaises(ImportError):
+            tray.pick_backend(None, False)
+
     def test_create_survives_a_missing_toolkit(self):
         real = tray.Tray
         tray.Tray = lambda actions: (_ for _ in ()).throw(ImportError("no XApp"))

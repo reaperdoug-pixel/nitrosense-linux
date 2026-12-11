@@ -1,4 +1,5 @@
-"""System tray icon for the alert watcher (XApp status icon: Cinnamon, MATE, XFCE, KDE...).
+"""System tray icon for the alert watcher: XApp status icon where an XApp applet runs (Cinnamon,
+MATE, XFCE), otherwise a StatusNotifierItem through Ayatana AppIndicator (KDE Plasma, Wayland...).
 
 The icon changes with the most serious alert (normal / attention / critical), the tooltip and the
 menu show live numbers, a click opens the dashboard, and the menu switches the fan mode and the
@@ -78,27 +79,95 @@ def icon_for(alerts: list, reachable: bool = True) -> str:
     return ICONS[CRIT if level >= CRIT else WARN if level >= WARN else 0]
 
 
+def pick_backend(xapp_monitors: bool | None, has_indicator: bool) -> str:
+    """Which icon to use. XApp only shows up where an XApp status applet runs (Cinnamon, MATE, XFCE);
+    elsewhere (KDE Plasma, GNOME with the AppIndicator extension, Wayland) XApp falls back to the
+    X11-only GtkStatusIcon and nothing appears, so a StatusNotifierItem through Ayatana is used."""
+    if xapp_monitors:
+        return "xapp"
+    if has_indicator:
+        return "indicator"
+    if xapp_monitors is not None:
+        return "xapp"           # last resort: GtkStatusIcon (XEmbed trays on X11)
+    raise ImportError("neither XApp nor AyatanaAppIndicator3 is available")
+
+
+class _XAppIcon:
+    def __init__(self, XApp, actions: dict, menu, icon: str) -> None:
+        self.icon = XApp.StatusIcon()
+        self.icon.set_name("nitrosense")
+        self.icon.set_icon_name(icon)
+        self.icon.set_tooltip_text("NitroSense")
+        self.icon.connect("activate", lambda *_: actions["open"]())
+        self.icon.set_secondary_menu(menu)
+        self.icon.set_visible(True)
+
+    def set_icon(self, icon: str) -> None:
+        self.icon.set_icon_name(icon)
+
+    def set_tooltip(self, text: str) -> None:
+        self.icon.set_tooltip_text(text)
+
+    def hide(self) -> None:
+        self.icon.set_visible(False)
+
+
+class _IndicatorIcon:
+    """StatusNotifierItem (KDE, GNOME + extension). Any click opens the menu, which holds the live
+    numbers; the middle click opens the dashboard. SNI has no tooltip API in Ayatana, so the title
+    carries the first line."""
+
+    def __init__(self, AppIndicator, menu, open_item, icon: str) -> None:
+        self.AppIndicator = AppIndicator
+        self.ind = AppIndicator.Indicator.new("nitrosense", icon,
+                                              AppIndicator.IndicatorCategory.HARDWARE)
+        self.ind.set_title("NitroSense")
+        self.ind.set_menu(menu)
+        self.ind.set_secondary_activate_target(open_item)
+        self.ind.set_status(AppIndicator.IndicatorStatus.ACTIVE)
+        self._icon = icon
+
+    def set_icon(self, icon: str) -> None:
+        if icon != self._icon:          # avoid a D-Bus signal every 5 s
+            self._icon = icon
+            self.ind.set_icon_full(icon, "NitroSense")
+
+    def set_tooltip(self, text: str) -> None:
+        self.ind.set_title(text.replace("\n", " · "))
+
+    def hide(self) -> None:
+        self.ind.set_status(self.AppIndicator.IndicatorStatus.PASSIVE)
+
+
 class Tray:
-    """The XApp icon and its menu. `actions` is a dict of callables: open, set_fan, set_limit, quit."""
+    """The tray icon and its menu. `actions` is a dict of callables: open, set_fan, set_limit, quit."""
 
     def __init__(self, actions: dict) -> None:
         import gi
         gi.require_version("Gtk", "3.0")
-        gi.require_version("XApp", "1.0")
-        from gi.repository import Gtk, XApp
+        from gi.repository import Gtk
         self.Gtk, self.actions = Gtk, actions
         self._updating = False
-        self.icon = XApp.StatusIcon()
-        self.icon.set_name("nitrosense")
-        self.icon.set_icon_name(self._icon(ICONS[0]))
-        self.icon.set_tooltip_text("NitroSense")
-        self.icon.connect("activate", lambda *_: actions["open"]())
+        XApp = AppIndicator = None
+        try:
+            gi.require_version("XApp", "1.0")
+            from gi.repository import XApp
+        except (ImportError, ValueError):
+            pass
+        try:
+            gi.require_version("AyatanaAppIndicator3", "0.1")
+            from gi.repository import AyatanaAppIndicator3 as AppIndicator
+        except (ImportError, ValueError):
+            pass
+        backend = pick_backend(None if XApp is None else XApp.StatusIcon.any_monitors(),
+                               AppIndicator is not None)
 
         menu = Gtk.Menu()
         self.menu = menu
         item = Gtk.MenuItem(label="Abrir NitroSense")
         item.connect("activate", lambda *_: actions["open"]())
         menu.append(item)
+        open_item = item
         menu.append(Gtk.SeparatorMenuItem())
         self.info = {}
         for key in ("cpu", "gpu", "ssd", "battery"):
@@ -130,8 +199,12 @@ class Tray:
         menu.append(quit_item)
         menu.show_all()
         self.limit_item.set_visible(False)
-        self.icon.set_secondary_menu(menu)
-        self.icon.set_visible(True)
+        icon = self._icon(ICONS[0])
+        if backend == "indicator":
+            self.icon = _IndicatorIcon(AppIndicator, menu, open_item, icon)
+        else:
+            self.icon = _XAppIcon(XApp, actions, menu, icon)
+        self.backend = backend
 
     # ----------------------------------------------------------- callbacks
     def _icon(self, name: str) -> str:
@@ -153,8 +226,8 @@ class Tray:
     # -------------------------------------------------------------- update
     def update(self, status: dict | None, alerts: list, bats: list, unit: str = "C") -> None:
         lines = summary(status, bats, unit)
-        self.icon.set_icon_name(self._icon(icon_for(alerts, bool(status))))
-        self.icon.set_tooltip_text(tooltip(lines, alerts))
+        self.icon.set_icon(self._icon(icon_for(alerts, bool(status))))
+        self.icon.set_tooltip(tooltip(lines, alerts))
         self._updating = True
         try:
             for key, item in self.info.items():
@@ -176,11 +249,11 @@ class Tray:
             self._updating = False
 
     def destroy(self) -> None:
-        self.icon.set_visible(False)
+        self.icon.hide()
 
 
 def create(actions: dict):
-    """The tray, or None when XApp / GTK 3 / a display is not available."""
+    """The tray, or None when XApp/Ayatana, GTK 3 or a display is not available."""
     try:
         return Tray(actions)
     except Exception as e:  # ImportError, ValueError (missing typelib), no display, ...

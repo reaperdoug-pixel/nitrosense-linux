@@ -1,6 +1,7 @@
 """Desktop keyboard shortcut: NitroSense key (XF86Launch1) -> open NitroSense.
 
-GNOME (media-keys custom keybindings) and Cinnamon (Linux Mint) are supported.
+GNOME (media-keys custom keybindings), Cinnamon (Linux Mint) and KDE Plasma (kglobalaccel) are
+supported.
 
 Run as the desktop user: python3 -m nitrosense.shortcut install|remove|status
 """
@@ -27,6 +28,37 @@ CIN_ID = "nitrosense"
 CIN_PATH = "/org/cinnamon/desktop/keybindings/custom-keybindings/nitrosense/"
 
 
+KDE_ACTION = ["io.github.napejoon.NitroSense.desktop", "_launch", "NitroSense", "NitroSense"]
+KDE_KEY = 0x010000a3          # Qt::Key_Launch1, "Launch (1)" in Plasma: what XF86Launch1 arrives as
+KDE_SET_PRESENT = 0x2         # KGlobalAccel::SetPresent: without it the key stays inactive
+KDE_NO_AUTOLOADING = 0x4      # KGlobalAccel::NoAutoloading: replace a stored shortcut
+
+
+def _kglobalaccel(method: str, args: str, values: tuple, reply: str | None = None):
+    from gi.repository import GLib
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+    return bus.call_sync("org.kde.kglobalaccel", "/kglobalaccel", "org.kde.KGlobalAccel", method,
+                         GLib.Variant(args, values), GLib.VariantType(reply) if reply else None,
+                         Gio.DBusCallFlags.NONE, 5000, None)
+
+
+def _kde() -> bool:
+    """KDE Plasma: a "service" shortcut for the app's .desktop file, the same entry System
+    Settings > Shortcuts > Add Application creates, set live through kglobalaccel."""
+    desktop = os.environ.get("XDG_CURRENT_DESKTOP", "").lower()
+    if desktop and "kde" not in desktop:
+        return False
+    try:  # NameHasOwner, so that a KDE app's D-Bus activation file never starts kglobalaccel
+        from gi.repository import GLib
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+        owned = bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                              "NameHasOwner", GLib.Variant("(s)", ("org.kde.kglobalaccel",)),
+                              GLib.VariantType("(b)"), Gio.DBusCallFlags.NONE, 5000, None)
+        return bool(owned.unpack()[0])
+    except Exception:  # no session bus (installer run outside a desktop session)
+        return False
+
+
 def _cinnamon() -> bool:
     desktop = os.environ.get("XDG_CURRENT_DESKTOP", "").lower()
     if "cinnamon" not in desktop:
@@ -41,6 +73,11 @@ def _available() -> bool:
 
 
 def install(command: str = COMMAND, binding: str = BINDING) -> bool:
+    if _kde():
+        _kglobalaccel("doRegister", "(as)", (KDE_ACTION,))
+        _kglobalaccel("setShortcutKeys", "(asa(ai)u)",
+                      (KDE_ACTION, [([KDE_KEY],)], KDE_SET_PRESENT | KDE_NO_AUTOLOADING), "(a(ai))")
+        return True
     if _cinnamon():
         custom = Gio.Settings.new_with_path(CIN_CUSTOM_SCHEMA, CIN_PATH)
         custom.set_string("name", "NitroSense")
@@ -67,6 +104,9 @@ def install(command: str = COMMAND, binding: str = BINDING) -> bool:
 
 
 def remove() -> bool:
+    if _kde():
+        _kglobalaccel("unregister", "(ss)", (KDE_ACTION[0], KDE_ACTION[1]), "(b)")
+        return True
     if _cinnamon():
         keys = Gio.Settings.new(CIN_SCHEMA)
         keys.set_strv("custom-list", [i for i in keys.get_strv("custom-list") if i != CIN_ID])
@@ -88,6 +128,13 @@ def remove() -> bool:
 
 
 def status() -> str:
+    if _kde():
+        keys = _kglobalaccel("shortcutKeys", "(as)", (KDE_ACTION,), "(a(ai))").unpack()[0]
+        codes = [c for (seq,) in keys for c in seq if c]
+        if not codes:
+            return "not registered"
+        name = "XF86Launch1" if codes == [KDE_KEY] else ", ".join(hex(c) for c in codes)
+        return f"{name} -> {KDE_ACTION[0]} (KDE)"
     if _cinnamon():
         if CIN_ID not in Gio.Settings.new(CIN_SCHEMA).get_strv("custom-list"):
             return "not registered"
@@ -106,7 +153,7 @@ def main(argv: list[str]) -> int:
     action = argv[0] if argv else "status"
     if action == "install":
         ok = install()
-        print("NitroSense key shortcut:", status() if ok else "skipped (not a GNOME or Cinnamon session)")
+        print("NitroSense key shortcut:", status() if ok else "skipped (not a GNOME, Cinnamon or KDE session)")
         return 0
     if action == "remove":
         remove()

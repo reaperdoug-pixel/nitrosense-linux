@@ -119,7 +119,7 @@ There are two install flavours: **Linux Mint / Ubuntu** (Debian-based, the origi
   for a password during installation and for *Enroll MOK* on the next boot (blue screen).
 - Optional: `smartmontools` (the installer tries to install it), to read the health of SATA/HDD drives;
   NVMe does not need it.
-- Optional: `gir1.2-xapp-1.0` and `gir1.2-gtk-3.0` (the installer tries to install them), for the tray
+- Optional: `gir1.2-xapp-1.0`, `gir1.2-ayatanaappindicator3-0.1` and `gir1.2-gtk-3.0` (the installer tries to install them), for the tray
   icon; without them the watcher keeps sending notifications.
 - Optional: the NVIDIA driver for the GPU readings. If `thermald` or Intel DPTF is running, its
   limits show up in the throttling detection through the thermal cooling devices.
@@ -134,7 +134,7 @@ There are two install flavours: **Linux Mint / Ubuntu** (Debian-based, the origi
   `linux-omarchy-headers` (installed by default); on plain Arch, `linux-headers`.
 - Installed automatically through `pacman`: `python-gobject`, `python-cairo`, `gtk4`, `dkms`,
   `acpi_call-dkms`.
-- Optional (the installer tries to install them): `smartmontools`, `gtk3` and `xapp`.
+- Optional (the installer tries to install them): `smartmontools`, `gtk3`, `xapp` and `libayatana-appindicator`.
 - **Secure Boot**: with it off (as on the test laptop), there is no MOK key to enroll. With it on,
   you have to sign the `acpi_call` module yourself.
 - Everything else (NVIDIA driver, NitroSense package for Windows) works as in the Mint flavour.
@@ -239,7 +239,7 @@ sudo ./install.sh
 Run it in a real terminal (`Super + Enter`), since `sudo` has to ask for the password. Differences
 from Mint:
 
-- **NitroSense key**: the installer can only register the shortcut on GNOME and Cinnamon, so on
+- **NitroSense key**: the installer can only register the shortcut on GNOME, Cinnamon and KDE Plasma, so on
   Hyprland it warns that it could not. Add the line below to `~/.config/hypr/bindings.lua`
   (Hyprland reloads on its own):
 
@@ -352,15 +352,16 @@ The key with the NitroSense logo sends AT scancode `0xf5`, which systemd maps to
 `KEY_PRESENTATION` (keycode 425). X11 cannot deliver keycodes above 247, so the desktop never sees
 it. The installer therefore adds `/etc/udev/hwdb.d/61-nitrosense.hwdb`, which remaps it to
 `prog1` (`XF86Launch1`), and registers a GNOME or Cinnamon (Linux Mint) custom shortcut *NitroSense*: `XF86Launch1` →
-`/opt/nitrosense/bin/nitrosense`. On other desktops, bind `XF86Launch1` to that command yourself
+`/opt/nitrosense/bin/nitrosense`. On KDE Plasma the shortcut goes to the NitroSense application in
+*System Settings > Shortcuts* (Plasma shows the key as "Launch (1)"). On other desktops, bind `XF86Launch1` to that command yourself
 (on Omarchy/Hyprland, see [Installing on Omarchy](#installing-on-omarchy-arch-based)).
 To check what any key sends: `sudo python3 -I tools/keyprobe.py 20` and press it. To re-register
 the GNOME shortcut as your user: `cd /opt/nitrosense && python3 -m nitrosense.shortcut install`
 (or `remove` / `status`).
 
 ### Tray icon
-The watcher (`nitrosense-watch`) shows an icon in the system tray (XApp StatusIcon: Cinnamon, MATE, XFCE
-and others) that refreshes every 5 s:
+The watcher (`nitrosense-watch`) shows an icon in the system tray (XApp StatusIcon on Cinnamon, MATE and XFCE;
+a StatusNotifierItem through Ayatana AppIndicator on KDE Plasma and Wayland) that refreshes every 5 s:
 - **Colour**: normal (purple), with an amber dot for **attention** and a red one for **critical**,
   following the most serious [alert](#alerts). If the service becomes unreachable the amber dot shows.
 - **Tooltip** (hover): CPU temperature, RPM and watts, GPU temperature (or "GPU suspensa"), SSD, battery
@@ -479,7 +480,7 @@ does not involve the GPU): a hot GPU is busy, so those reads cannot keep it from
 | `nitrosense/history.py` | The 30-day history: per-day JSON-lines files, bucketing, summaries. |
 | `nitrosense/alerts.py` | The alert rules (a pure function shared by the window and the watcher). |
 | `nitrosense/watcher.py` | The background notifier (`nitrosense-watch`), talking to the notification daemon over D-Bus. |
-| `nitrosense/tray.py` | The watcher's tray icon (XApp), with the tooltip, the menu and the icon-per-alert rules. |
+| `nitrosense/tray.py` | The watcher's tray icon (XApp or Ayatana AppIndicator), with the tooltip, the menu and the icon-per-alert rules. |
 | `nitrosense/power.py` | Power plans: CPU governor, boost and power-profiles-daemon. |
 | `nitrosense/gui/window.py`, `widgets.py` | The dashboard and its widgets (gauges, charts, the curve editor) and CSS. |
 | `nitrosense/extract.py`, `geometry.py`, `iconmaker.py` | Read an optional Windows package (artwork, icon). `gui/controls.py`, `gui/theme.py` and `gui/lighting.py` are helpers and the lighting panel from the original window. |

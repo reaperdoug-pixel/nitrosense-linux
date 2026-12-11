@@ -116,7 +116,7 @@ Há duas versões de instalação: a do **Linux Mint / Ubuntu** (base Debian, a 
   sistema pede uma senha durante a instalação e a opção *Enroll MOK* no próximo boot (tela azul).
 - Opcional: `smartmontools` (o instalador tenta instalá-lo), para ler a saúde de discos SATA/HDD; o NVMe
   não precisa dele.
-- Opcional: `gir1.2-xapp-1.0` e `gir1.2-gtk-3.0` (o instalador tenta instalá-los), para o ícone na
+- Opcional: `gir1.2-xapp-1.0`, `gir1.2-ayatanaappindicator3-0.1` e `gir1.2-gtk-3.0` (o instalador tenta instalá-los), para o ícone na
   bandeja; sem eles o vigia continua enviando as notificações.
 - Opcional: o driver da NVIDIA, para as leituras da GPU. Se o `thermald` ou o Intel DPTF estiver
   rodando, os limites dele aparecem na detecção de limitação pelos dispositivos de resfriamento.
@@ -130,7 +130,7 @@ Há duas versões de instalação: a do **Linux Mint / Ubuntu** (base Debian, a 
   `linux-omarchy-headers` (já vem instalado); no Arch puro, `linux-headers`.
 - Instalados automaticamente pelo `pacman`: `python-gobject`, `python-cairo`, `gtk4`, `dkms`,
   `acpi_call-dkms`.
-- Opcionais (o instalador tenta instalá-los): `smartmontools`, `gtk3` e `xapp`.
+- Opcionais (o instalador tenta instalá-los): `smartmontools`, `gtk3`, `xapp` e `libayatana-appindicator`.
 - **Secure Boot**: com ele desligado (como no note de teste), não há chave MOK para cadastrar. Com
   ele ligado, o módulo `acpi_call` precisa ser assinado por você.
 - O resto (driver da NVIDIA, pacote do NitroSense para Windows) vale igual à versão do Mint.
@@ -234,7 +234,7 @@ sudo ./install.sh
 Rode num terminal de verdade (`Super + Enter`), porque o `sudo` precisa pedir a senha. Diferenças em
 relação ao Mint:
 
-- **Tecla NitroSense**: o instalador só sabe registrar o atalho no GNOME e no Cinnamon, então no
+- **Tecla NitroSense**: o instalador só sabe registrar o atalho no GNOME, no Cinnamon e no KDE Plasma, então no
   Hyprland ele avisa que não conseguiu. Adicione a linha abaixo em `~/.config/hypr/bindings.lua`
   (o Hyprland recarrega sozinho):
 
@@ -348,15 +348,16 @@ A tecla com o logo do NitroSense envia o scancode AT `0xf5`, que o systemd mapei
 `KEY_PRESENTATION` (keycode 425). O X11 não entrega keycodes acima de 247, então o desktop nunca a
 vê. Por isso o instalador adiciona `/etc/udev/hwdb.d/61-nitrosense.hwdb`, que a remapeia para
 `prog1` (`XF86Launch1`), e registra um atalho personalizado do GNOME ou do Cinnamon (Linux Mint), *NitroSense*: `XF86Launch1` →
-`/opt/nitrosense/bin/nitrosense`. Em outros desktops, associe `XF86Launch1` a esse comando (no
+`/opt/nitrosense/bin/nitrosense`. No KDE Plasma, o atalho vai para o aplicativo NitroSense em
+*Configurações do sistema > Atalhos* (o Plasma mostra a tecla como "Launch (1)"). Em outros desktops, associe `XF86Launch1` a esse comando (no
 Omarchy/Hyprland, veja [Instalar no Omarchy](#instalar-no-omarchy-base-arch)). Para
 ver o que qualquer tecla envia: `sudo python3 -I tools/keyprobe.py 20` e aperte a tecla. Para
 registrar o atalho do GNOME de novo, como o seu usuário:
 `cd /opt/nitrosense && python3 -m nitrosense.shortcut install` (ou `remove` / `status`).
 
 ### Ícone na bandeja
-O vigia (`nitrosense-watch`) mostra um ícone na bandeja do sistema (XApp StatusIcon: Cinnamon, MATE,
-XFCE e outros) que se atualiza a cada 5 s:
+O vigia (`nitrosense-watch`) mostra um ícone na bandeja do sistema (XApp StatusIcon no Cinnamon, MATE e
+XFCE; StatusNotifierItem via Ayatana AppIndicator no KDE Plasma e no Wayland) que se atualiza a cada 5 s:
 - **Cor**: normal (roxo), com um ponto âmbar para **atenção** e vermelho para **crítico**, seguindo o
   [alerta](#alertas) mais grave. Se o serviço ficar indisponível, o ponto âmbar aparece.
 - **Balão** (passe o mouse): temperatura, RPM e watts da CPU, temperatura da GPU (ou "GPU suspensa"), SSD,
@@ -476,7 +477,7 @@ envolve a GPU): uma GPU quente está ocupada, então essas leituras não a imped
 | `nitrosense/history.py` | O histórico de 30 dias: arquivos JSON-lines por dia, agrupamento e resumos. |
 | `nitrosense/alerts.py` | As regras de alerta (uma função pura compartilhada pela janela e pelo vigia). |
 | `nitrosense/watcher.py` | O notificador em segundo plano (`nitrosense-watch`), que fala com o serviço de notificações por D-Bus. |
-| `nitrosense/tray.py` | O ícone na bandeja do vigia (XApp), com o tooltip, o menu e as regras de ícone por alerta. |
+| `nitrosense/tray.py` | O ícone na bandeja do vigia (XApp ou Ayatana AppIndicator), com o tooltip, o menu e as regras de ícone por alerta. |
 | `nitrosense/power.py` | Planos de energia: governador da CPU, boost e power-profiles-daemon. |
 | `nitrosense/gui/window.py`, `widgets.py` | O painel e seus widgets (medidores, gráficos, o editor da curva) e o CSS. |
 | `nitrosense/extract.py`, `geometry.py`, `iconmaker.py` | Leem um pacote opcional do Windows (arte, ícone). `gui/controls.py`, `gui/theme.py` e `gui/lighting.py` são auxiliares e o painel de iluminação da janela original. |
@@ -687,7 +688,7 @@ de novo sozinho a cada 2 minutos. Alguns adaptadores USB não repassam o SMART, 
 que o `smartctl` deu. Um HDD em repouso mostra os dados da última leitura até acordar por conta própria.
 
 **Sem ícone na bandeja**: confira se o painel tem o applet de bandeja (no Cinnamon, *Status XApp*), se
-o pacote `gir1.2-xapp-1.0` está instalado e se o vigia foi iniciado sem `--no-tray`. Sem a biblioteca, o
+o pacote `gir1.2-xapp-1.0` (ou, no KDE, `gir1.2-ayatanaappindicator3-0.1` / `libayatana-appindicator`) está instalado e se o vigia foi iniciado sem `--no-tray`. Sem a biblioteca, o
 vigia só envia notificações e escreve "tray icon unavailable" na saída.
 
 **Sem notificações do desktop**: confira se o vigia está rodando (`pgrep -f nitrosense-watch`) e se

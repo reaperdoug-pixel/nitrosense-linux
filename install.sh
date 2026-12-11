@@ -75,14 +75,14 @@ if [ "$IMMUTABLE" -eq 0 ]; then
     if [ "$PKG_MGR" = apt ]; then
         apt-get install -y python3-gi python3-gi-cairo python3-cairo gir1.2-gtk-4.0 acpi-call-dkms
         # optional: the tray icon of the alert watcher (without them the watcher still notifies)
-        apt-get install -y gir1.2-gtk-3.0 gir1.2-xapp-1.0 || echo "    tray icon libraries not installed (optional)"
+        apt-get install -y gir1.2-gtk-3.0 gir1.2-xapp-1.0 gir1.2-ayatanaappindicator3-0.1 || echo "    tray icon libraries not installed (optional)"
         # optional: SMART for SATA/HDD disks (NVMe is read natively and needs nothing)
         apt-get install -y smartmontools || echo "    smartmontools not installed (optional: SATA/HDD health)"
     else
         # acpi_call is built by DKMS against the headers of the running kernel, which must be
         # installed (linux-headers on Arch, linux-omarchy-headers on Omarchy).
         pacman -S --needed --noconfirm python-gobject python-cairo gtk4 dkms acpi_call-dkms
-        pacman -S --needed --noconfirm gtk3 xapp || echo "    tray icon libraries not installed (optional)"
+        pacman -S --needed --noconfirm gtk3 xapp libayatana-appindicator || echo "    tray icon libraries not installed (optional)"
         pacman -S --needed --noconfirm smartmontools || echo "    smartmontools not installed (optional: SATA/HDD health)"
     fi
 else
@@ -92,7 +92,8 @@ else
         exit 1
     fi
     python3 -I -c 'import gi; gi.require_version("XApp", "1.0")' 2>/dev/null \
-        || echo "    XApp not available: no tray icon (the watcher still sends notifications)"
+        || python3 -I -c 'import gi; gi.require_version("AyatanaAppIndicator3", "0.1")' 2>/dev/null \
+        || echo "    XApp/Ayatana not available: no tray icon (the watcher still sends notifications)"
     command -v smartctl >/dev/null 2>&1 \
         || echo "    smartctl not in root's PATH: SATA/HDD health unavailable (NVMe is read natively)"
 fi
