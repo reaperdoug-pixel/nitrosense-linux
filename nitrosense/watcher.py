@@ -19,6 +19,7 @@ from .client import Client, DaemonError
 POLL = 5            # seconds between checks (also refreshes the tray icon)
 SMART_EVERY = 12    # ...of which every 12th also reads SMART (once a minute)
 REMIND = 30 * 60    # a critical alert that persists is repeated this often
+CLEAR = 60          # an alert gone this long is forgotten: a recurrence notifies again
 
 LOCK_PATH = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "nitrosense-watch.lock")
 
@@ -50,16 +51,31 @@ def running() -> bool:
 
 
 class Throttle:
-    """Decides which alerts deserve a popup: new ones, worse ones, and critical reminders."""
+    """Decides which alerts deserve a popup: new ones, worse ones, and critical reminders.
 
-    def __init__(self, remind: float = REMIND) -> None:
+    A sensor hovering around its limit makes the alert come and go every few seconds, so a
+    single missing round does not count as cleared: only a gap of at least `clear` seconds
+    does. Within such a gap the alert is still known, and only a worse level notifies.
+    """
+
+    def __init__(self, remind: float = REMIND, clear: float = CLEAR) -> None:
         self.remind = remind
-        self.sent: dict[str, tuple[int, float]] = {}
+        self.clear = clear
+        self.sent: dict[str, tuple[int, float]] = {}   # key -> (level, last notification)
+        self.gone: dict[str, float] = {}               # key -> first round it was missing
 
     def filter(self, found: list[tuple[int, str, str]], now: float) -> list[tuple[int, str, str]]:
         keys = {a[1] for a in found}
-        for key in [k for k in self.sent if k not in keys]:
-            del self.sent[key]  # alert cleared: a recurrence notifies again
+        for key in list(self.sent):
+            if key in keys:
+                gap_start = self.gone.pop(key, None)
+                if gap_start is not None and now - gap_start >= self.clear:
+                    del self.sent[key]  # back only after a real gap: notify again
+            elif key not in self.gone:
+                self.gone[key] = now    # just went away: start counting the gap
+            elif now - self.gone[key] >= self.clear:
+                del self.sent[key]      # gone for long enough: forget it
+                del self.gone[key]
         out = []
         for level, key, text in found:
             prev = self.sent.get(key)

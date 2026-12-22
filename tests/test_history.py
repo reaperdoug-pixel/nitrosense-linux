@@ -186,23 +186,71 @@ class DaemonHistoryTests(unittest.TestCase):
 
 
 class ThrottleTests(unittest.TestCase):
+    WARN_HOT = [(disks.WARN, "temp:CPU", "hot")]
+    CRIT_HOT = [(disks.CRIT, "temp:CPU", "very hot")]
+
     def test_new_worse_and_reminders(self):
         t = watcher.Throttle(remind=100)
-        warn = [(disks.WARN, "temp:CPU", "hot")]
-        crit = [(disks.CRIT, "temp:CPU", "very hot")]
+        warn, crit = self.WARN_HOT, self.CRIT_HOT
         self.assertEqual(t.filter(warn, 0), warn)       # new
         self.assertEqual(t.filter(warn, 10), [])        # unchanged
         self.assertEqual(t.filter(crit, 20), crit)      # worse
         self.assertEqual(t.filter(crit, 60), [])        # reminder not due
         self.assertEqual(t.filter(crit, 130), crit)     # critical reminder
-        self.assertEqual(t.filter([], 140), [])         # cleared
-        self.assertEqual(t.filter(warn, 150), warn)     # recurrence notifies again
+        self.assertEqual(t.filter([], 140), [])         # gone, gap starts here
+        self.assertEqual(t.filter(warn, 150), [])       # back after 10 s: same episode
+        self.assertEqual(t.filter([], 200), [])
+        self.assertEqual(t.filter(warn, 260), warn)     # 60 s gone: notifies again
 
     def test_warning_is_never_repeated(self):
         t = watcher.Throttle(remind=1)
         warn = [(disks.WARN, "disk:nvme0", "wear")]
         t.filter(warn, 0)
         self.assertEqual(t.filter(warn, 10_000), [])
+
+    def test_alert_oscillating_around_the_limit_notifies_once(self):
+        """CPU between 89 and 90 °C: the alert comes and goes every round for 10 minutes."""
+        t = watcher.Throttle()
+        sent = []
+        for now in range(0, 600, watcher.POLL):
+            sent += t.filter(self.WARN_HOT if now % 10 == 0 else [], now)
+        self.assertEqual(sent, self.WARN_HOT)
+
+    def test_return_before_60_seconds_of_gap_is_silent(self):
+        t = watcher.Throttle()
+        self.assertEqual(t.filter(self.WARN_HOT, 0), self.WARN_HOT)
+        for gone_at in (100, 200):
+            t.filter([], gone_at)
+            self.assertEqual(t.filter(self.WARN_HOT, gone_at + 59), [])  # still the same alert
+
+    def test_return_after_60_seconds_of_gap_notifies_again(self):
+        t = watcher.Throttle()
+        self.assertEqual(t.filter(self.WARN_HOT, 0), self.WARN_HOT)
+        self.assertEqual(t.filter([], 100), [])          # gap starts at 100
+        self.assertEqual(t.filter(self.WARN_HOT, 160), self.WARN_HOT)  # 60 s gone
+
+    def test_alert_gone_for_long_is_forgotten_even_without_returning(self):
+        t = watcher.Throttle()
+        t.filter(self.WARN_HOT, 0)
+        t.filter([], 100)
+        self.assertEqual(t.filter([], 400), [])          # the gap is already longer than 60 s
+        self.assertEqual(t.filter(self.WARN_HOT, 405), self.WARN_HOT)
+
+    def test_worse_alert_notifies_at_once_when_it_returns(self):
+        t = watcher.Throttle()
+        self.assertEqual(t.filter(self.WARN_HOT, 0), self.WARN_HOT)
+        self.assertEqual(t.filter([], 5), [])
+        self.assertEqual(t.filter(self.CRIT_HOT, 10), self.CRIT_HOT)  # worse: immediate
+        self.assertEqual(t.filter([], 15), [])
+        self.assertEqual(t.filter(self.CRIT_HOT, 20), [])             # same level, still silent
+
+    def test_critical_reminder_is_unaffected_by_the_gap(self):
+        t = watcher.Throttle(remind=100)
+        crit = self.CRIT_HOT
+        self.assertEqual(t.filter(crit, 0), crit)
+        self.assertEqual(t.filter([], 5), [])
+        self.assertEqual(t.filter(crit, 10), [])         # back too soon, same level
+        self.assertEqual(t.filter(crit, 105), crit)      # the reminder still fires
 
 
 class LockTests(unittest.TestCase):
