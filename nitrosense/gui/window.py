@@ -177,7 +177,9 @@ class MainWindow(Gtk.ApplicationWindow):
         self._poll_n = 0
         self._disk_basic: list[dict] = []
         self._disk_assess: list[tuple[dict, dict]] = []
-        self._notified: dict[str, int] = {}
+        # same rule as the background watcher, without its critical reminders: an alert that
+        # comes and goes around the limit is one episode and notifies only once
+        self._alert_throttle = watcher.Throttle(remind=None)
         self._hist_range = self.prefs.get("hist_range", "24h")
         if self._hist_range not in history.RANGES:
             self._hist_range = "24h"
@@ -860,13 +862,9 @@ class MainWindow(Gtk.ApplicationWindow):
                                 self._disk_assess, self._bat_assess, self._throttle,
                                 bool(self._gpu_perf.get("thermal"))
                                 or self._gpu_slow.get("thermal_for_s", 0) >= alerts.THERMAL_ALERT_S)
-        keys = {a[1] for a in found}
-        for key in [k for k in self._notified if k not in keys]:
-            del self._notified[key]
-        for level, key, text in found:
-            if self._notified.get(key, -1) < level:
-                self._notified[key] = level
-                self._notify(level, key, text)
+        # the banner follows every round; only the popups go through the watcher's rule
+        for level, key, text in self._alert_throttle.filter(found, time.monotonic()):
+            self._notify(level, key, text)
         bar = self.alert_bar
         bar.remove_css_class("ns-alert-warn")
         bar.remove_css_class("ns-alert-crit")

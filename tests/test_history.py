@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from fake_hw import make_daemon  # noqa: E402
 
-from nitrosense import disks, history, watcher  # noqa: E402
+from nitrosense import alerts, disks, history, watcher  # noqa: E402
 from nitrosense.daemon import ValidationError  # noqa: E402
 
 NOW = 1_800_000_000.0
@@ -251,6 +251,49 @@ class ThrottleTests(unittest.TestCase):
         self.assertEqual(t.filter([], 5), [])
         self.assertEqual(t.filter(crit, 10), [])         # back too soon, same level
         self.assertEqual(t.filter(crit, 105), crit)      # the reminder still fires
+
+
+class WindowThrottleTests(unittest.TestCase):
+    """The window (no GTK here) notifies through the watcher's Throttle with remind=None."""
+
+    WARN_HOT = [(disks.WARN, "temp:CPU", "hot")]
+    CRIT_HOT = [(disks.CRIT, "temp:CPU", "very hot")]
+
+    def test_reminders_can_be_turned_off(self):
+        t = watcher.Throttle(remind=None)
+        crit = self.CRIT_HOT
+        self.assertEqual(t.filter(crit, 0), crit)
+        self.assertEqual(t.filter(crit, 10_000), [])     # no reminder, however long it lasts
+        self.assertEqual(t.filter([], 10_005), [])       # gap starts here
+        self.assertEqual(t.filter(crit, 10_010), [])     # back too soon: same episode
+        self.assertEqual(t.filter([], 10_020), [])
+        self.assertEqual(t.filter(crit, 10_080), crit)   # 60 s gone: notifies again
+
+    def test_window_rounds_around_the_limit_notify_once(self):
+        """The window polls once a second: 10 minutes hovering at the limit -> one popup."""
+        t = watcher.Throttle(remind=None)
+        sent = []
+        for now in range(600):
+            sent += t.filter(self.WARN_HOT if now % 3 else [], now)
+        self.assertEqual(sent, self.WARN_HOT)
+
+    def test_worse_alert_still_notifies_at_once(self):
+        t = watcher.Throttle(remind=None)
+        self.assertEqual(t.filter(self.WARN_HOT, 0), self.WARN_HOT)
+        self.assertEqual(t.filter([], 1), [])
+        self.assertEqual(t.filter(self.CRIT_HOT, 2), self.CRIT_HOT)
+
+    def test_banner_follows_every_round_while_the_popup_is_throttled(self):
+        """alerts.evaluate() (what the banner shows) is not throttled, only the popups are."""
+        t = watcher.Throttle(remind=None)
+        banner, popups = [], []
+        for i, temp in enumerate((89, 90, 89, 90, 89, 90)):  # CPU around the 90 C limit
+            found = alerts.evaluate(temp, None, None, None, [], [], None)
+            banner.append(bool(found))
+            popups += t.filter(found, 1000 + i)
+        self.assertEqual(banner, [False, True, False, True, False, True])
+        self.assertEqual(len(popups), 1)
+        self.assertEqual(popups[0][1], "temp:CPU")
 
 
 class LockTests(unittest.TestCase):

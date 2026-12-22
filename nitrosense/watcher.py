@@ -56,9 +56,12 @@ class Throttle:
     A sensor hovering around its limit makes the alert come and go every few seconds, so a
     single missing round does not count as cleared: only a gap of at least `clear` seconds
     does. Within such a gap the alert is still known, and only a worse level notifies.
+
+    `remind=None` turns the critical reminders off (the window uses it: only the watcher
+    repeats a persisting critical alert).
     """
 
-    def __init__(self, remind: float = REMIND, clear: float = CLEAR) -> None:
+    def __init__(self, remind: float | None = REMIND, clear: float = CLEAR) -> None:
         self.remind = remind
         self.clear = clear
         self.sent: dict[str, tuple[int, float]] = {}   # key -> (level, last notification)
@@ -80,7 +83,8 @@ class Throttle:
         for level, key, text in found:
             prev = self.sent.get(key)
             if (prev is None or level > prev[0]
-                    or (level == disks.CRIT and now - prev[1] >= self.remind)):
+                    or (self.remind is not None and level == disks.CRIT
+                        and now - prev[1] >= self.remind)):
                 self.sent[key] = (level, now)
                 out.append((level, key, text))
         return out
